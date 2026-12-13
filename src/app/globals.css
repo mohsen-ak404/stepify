@@ -1,0 +1,159 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+/* ==================== MONOCHROME THEME TOKENS ==================== */
+:root,
+[data-theme="obsidian"] {
+  --bg-canvas: #0A0A0A;
+  --bg-sidebar: #111111;
+  --bg-surface: #141414;
+  --bg-surface-hover: #1C1C1C;
+  --bg-input: #0F0F0F;
+  --bg-overlay: rgba(0, 0, 0, 0.74);
+  --border-hairline: #222222;
+  --border-subtle: #333333;
+  --text-primary: #EDEDED;
+  --text-secondary: #A1A1AA;
+  --text-muted: #6E6E73;
+  --btn-primary-bg: #EDEDED;
+  --btn-primary-hover: #FFFFFF;
+  --btn-primary-text: #0A0A0A;
+  --accent-emerald: #10B981;
+  --accent-amber: #F59E0B;
+  --accent-rose: #EF4444;
+  --dot-grid: rgba(255, 255, 255, 0.06);
+  --minimap-mask: rgba(10, 10, 10, 0.78);
+  --minimap-node-idle: #2A2A2A;
+}
+
+[data-theme="paper-light"] {
+  --bg-canvas: #FAFAFA;
+  --bg-sidebar: #F4F4F5;
+  --bg-surface: #FFFFFF;
+  --bg-surface-hover: #F4F4F5;
+  --bg-input: #F4F4F5;
+  --bg-overlay: rgba(10, 10, 10, 0.35);
+  --border-hairline: #E4E4E7;
+  --border-subtle: #D4D4D8;
+  --text-primary: #0A0A0A;
+  --text-secondary: #52525B;
+  --text-muted: #71717A;
+  --btn-primary-bg: #0A0A0A;
+  --btn-primary-hover: #27272A;
+  --btn-primary-text: #FAFAFA;
+  --accent-emerald: #059669;
+  --accent-amber: #D97706;
+  --accent-rose: #DC2626;
+  --dot-grid: rgba(0, 0, 0, 0.08);
+  --minimap-mask: rgba(244, 244, 245, 0.76);
+  --minimap-node-idle: #D4D4D8;
+}
+
+[data-theme="graphite"] {
+  --bg-canvas: #161618;
+  --bg-sidebar: #1B1B1E;
+  --bg-surface: #202024;
+  --bg-surface-hover: #28282D;
+  --bg-input: #17171A;
+  --bg-overlay: rgba(10, 10, 12, 0.72);
+  --border-hairline: #2C2C31;
+  --border-subtle: #3D3D44;
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --btn-primary-bg: #EDEDED;
+  --btn-primary-hover: #FFFFFF;
+  --btn-primary-text: #161618;
+  --accent-emerald: #10B981;
+  --accent-amber: #F59E0B;
+  --accent-rose: #EF4444;
+  --dot-grid: rgba(255, 255, 255, 0.055);
+  --minimap-mask: rgba(22, 22, 24, 0.78);
+  --minimap-node-idle: #35353B;
+}
+
+/* ==================== BASE & TYPOGRAPHY ==================== */
+html,
+body {
+  height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-primary {
+  background-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--btn-primary-hover);
+}
+
+/* Bi-directional polish for mixed English & RTL/Persian text */
+[dir="auto"] {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+/* Minimal Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 999px;
+}
+
+/* React Flow Crisp Neutral Controls & MiniMap */
+.react-flow__controls {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-hairline) !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+  box-shadow: none !important;
+}
+
+.react-flow__controls-button {
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border-hairline) !important;
+  color: var(--text-secondary) !important;
+  fill: var(--text-secondary) !important;
+}
+
+.react-flow__controls-button:hover {
+  background: var(--bg-surface-hover) !important;
+  color: var(--text-primary) !important;
+  fill: var(--text-primary) !important;
+}
+
+.react-flow__minimap {
+  background-color: var(--bg-sidebar) !important;
+  border: 1px solid var(--border-hairline) !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+  width: 160px !important;
+  height: 110px !important;
+  box-shadow: none !important;
+}
+
+.react-flow__minimap-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.react-flow__attribution {
+  display: none !important;
+}
