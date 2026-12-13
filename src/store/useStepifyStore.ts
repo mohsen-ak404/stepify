@@ -1,16 +1,21 @@
+import { temporal } from 'zundo';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { STARTER_TEMPLATES } from '@/data/templates';
+import { dexieStorage } from '@/lib/db';
 import { migrateTaskInlinePhase } from '@/lib/parser';
 import { addDaysISO, generateId, getTodayISO } from '@/lib/utils';
 import type {
   ActivityLog,
   Difficulty,
   FocusState,
+  Resource,
   ReviewInterval,
   RoadmapCategory,
   RoadmapTemplate,
+  Subtask,
   TaskItem,
+  TaskStatus,
   ThemeMode,
   ToastMessage,
   ViewMode,
@@ -24,9 +29,26 @@ export interface StepifyPersistedData {
   activityLog: ActivityLog;
 }
 
+export type StepifyTemporalSnapshot = Pick<
+  StepifyPersistedData,
+  'categories' | 'activeCategoryId' | 'activityLog'
+>;
+
+export type NewResourceInput = {
+  id?: string;
+  title: string;
+  url: string;
+  type?: Resource['type'];
+  completed?: boolean;
+  isFavorite?: boolean;
+  rating?: number;
+  notes?: string;
+};
+
 interface StepifyStore extends StepifyPersistedData {
   // Ephemeral UI state
   hasHydrated: boolean;
+  _hasHydrated: boolean;
   selectedNodeId: string | null;
   focus: FocusState;
   toasts: ToastMessage[];
@@ -57,7 +79,7 @@ interface StepifyStore extends StepifyPersistedData {
     }>;
   }) => string;
 
-  // Task CRUD
+  // Task CRUD (v1 + backward-compatible)
   addTask: (
     categoryId: string,
     title: string,
@@ -83,6 +105,22 @@ interface StepifyStore extends StepifyPersistedData {
   scheduleReview: (categoryId: string, taskId: string, intervalDays: ReviewInterval | null) => void;
   markReviewed: (categoryId: string, taskId: string) => void;
 
+  // Stepify v2 task actions
+  setTaskStatus: (roadmapId: string, taskId: string, status: TaskStatus) => void;
+  addSubtask: (roadmapId: string, taskId: string, title: string) => void;
+  toggleSubtask: (roadmapId: string, taskId: string, subtaskId: string) => void;
+  deleteSubtask: (roadmapId: string, taskId: string, subtaskId: string) => void;
+  addResource: (roadmapId: string, taskId: string, resource: NewResourceInput) => void;
+  updateResource: (
+    roadmapId: string,
+    taskId: string,
+    resourceId: string,
+    patch: Partial<Resource>
+  ) => void;
+  deleteResource: (roadmapId: string, taskId: string, resourceId: string) => void;
+  setTaskPrerequisites: (roadmapId: string, taskId: string, prerequisiteIds: string[]) => void;
+  isTaskLocked: (roadmapId: string, taskId: string) => boolean;
+
   // Backup portability
   replaceAllData: (data: Partial<StepifyPersistedData>) => void;
 
@@ -90,7 +128,7 @@ interface StepifyStore extends StepifyPersistedData {
   startFocusForTask: (categoryId: string, taskId: string) => void;
   setFocusMode: (mode: 'focus' | 'break') => void;
   toggleFocusRunning: () => void;
-  tickFocusTimer: () => boolean; // returns true if just hit 0
+  tickFocusTimer: () => boolean;
   resetFocusTimer: () => void;
   closeFocus: () => void;
 
@@ -100,9 +138,40 @@ interface StepifyStore extends StepifyPersistedData {
 }
 
 /**
+ * Checks whether adding `candidatePrereqId` as a prerequisite of `taskId`
+ * would introduce a direct or transitive cycle.
+ */
+function wouldCreatePrerequisiteCycle(
+  tasks: TaskItem[],
+  taskId: string,
+  candidatePrereqId: string
+): boolean {
+  if (candidatePrereqId === taskId) return true;
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
+  const visited = new Set<string>();
+  const stack = [candidatePrereqId];
+
+  while (stack.length > 0) {
+    const currentId = stack.pop()!;
+    if (currentId === taskId) return true;
+    if (visited.has(currentId)) continue;
+    visited.add(currentId);
+
+    const current = taskMap.get(currentId);
+    if (!current?.prerequisiteIds) continue;
+    for (const nextPrereq of current.prerequisiteIds) {
+      if (!visited.has(nextPrereq)) {
+        stack.push(nextPrereq);
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
  * Builds rich first-load seed data ("JavaScript 0 to 100") with 3 phases,
- * 3 completed tasks, 1 task due for review, and 14 days of realistic activity history
- * so both the React Flow Roadmap and Analytics Charts look alive immediately.
+ * 3 completed tasks, 1 task due for review, and 14 days of realistic activity history.
  */
 function createSeedData(): StepifyPersistedData {
   const jsTpl = STARTER_TEMPLATES[0];
@@ -115,13 +184,20 @@ function createSeedData(): StepifyPersistedData {
   const tasks: TaskItem[] = jsTpl.tasks.map((t, idx) => {
     const isCompleted = idx < 3;
     const completedDate =
-      idx === 0 ? addDaysISO(today, -2) : idx === 1 ? addDaysISO(today, -1) : idx === 2 ? todayIso : null;
+      idx === 0
+        ? addDaysISO(today, -2)
+        : idx === 1
+          ? addDaysISO(today, -1)
+          : idx === 2
+            ? todayIso
+            : null;
 
     return {
       id: generateId('task'),
       title: t.title,
       phase: t.phase,
       completed: isCompleted,
+      status: isCompleted ? 'completed' : 'pending',
       difficulty: t.difficulty,
       estimatedMinutes: t.estimatedMinutes,
       note: t.note || '',
@@ -133,7 +209,6 @@ function createSeedData(): StepifyPersistedData {
     };
   });
 
-  // Realistic 14-day sample activity history so the AreaChart & Heatmap pop on first load
   const sampleActivity: ActivityLog = {
     [addDaysISO(today, -12)]: 1,
     [addDaysISO(today, -10)]: 2,
@@ -168,505 +243,806 @@ function createSeedData(): StepifyPersistedData {
 const seed = createSeedData();
 
 /**
- * Storage adapter abstraction: currently localStorage via Zustand persist,
- * structured so a future Supabase/REST sync provider can be plugged in cleanly.
+ * Storage adapter abstraction: IndexedDB via Dexie (`dexieStorage`) with
+ * Zundo temporal undo/redo (`limit: 50`) tracking roadmap & task data only.
  */
 export const useStepifyStore = create<StepifyStore>()(
   persist(
-    (set, get) => ({
-      ...seed,
-      hasHydrated: false,
-      selectedNodeId: null,
-      focus: {
-        taskId: null,
-        categoryId: null,
-        mode: 'focus',
-        durationSec: 25 * 60,
-        remainingSec: 25 * 60,
-        isRunning: false,
-      },
-      toasts: [],
+    temporal(
+      (set, get) => ({
+        ...seed,
+        hasHydrated: false,
+        _hasHydrated: false,
+        selectedNodeId: null,
+        focus: {
+          taskId: null,
+          categoryId: null,
+          mode: 'focus',
+          durationSec: 25 * 60,
+          remainingSec: 25 * 60,
+          isRunning: false,
+        },
+        toasts: [],
 
-      setHasHydrated: (val) => set({ hasHydrated: val }),
+        setHasHydrated: (val) => set({ hasHydrated: val, _hasHydrated: val }),
 
-      setTheme: (theme) => set({ theme }),
+        setTheme: (theme) => set({ theme }),
 
-      setViewMode: (mode) =>
-        set((state) => ({
-          viewMode: mode,
-          categories: state.categories.map((cat) =>
-            cat.id === state.activeCategoryId ? { ...cat, viewMode: mode } : cat
-          ),
-        })),
+        setViewMode: (mode) =>
+          set((state) => ({
+            viewMode: mode,
+            categories: state.categories.map((cat) =>
+              cat.id === state.activeCategoryId ? { ...cat, viewMode: mode } : cat
+            ),
+          })),
 
-      setActiveCategory: (categoryId) =>
-        set({
-          activeCategoryId: categoryId,
-          selectedNodeId: null,
-        }),
+        setActiveCategory: (categoryId) =>
+          set({
+            activeCategoryId: categoryId,
+            selectedNodeId: null,
+          }),
 
-      setSelectedNodeId: (taskId) => set({ selectedNodeId: taskId }),
+        setSelectedNodeId: (taskId) => set({ selectedNodeId: taskId }),
 
-      createCategory: (name, color) => {
-        const trimmed = name.trim();
-        const id = generateId('cat');
-        const newCat: RoadmapCategory = {
-          id,
-          name: trimmed || 'Untitled Roadmap',
-          color,
-          viewMode: get().viewMode,
-          collapsedPhases: [],
-          tasks: [],
-          createdAt: Date.now(),
-        };
-        set((state) => ({
-          categories: [...state.categories, newCat],
-          activeCategoryId: id,
-          selectedNodeId: null,
-        }));
-        return id;
-      },
+        createCategory: (name, color) => {
+          const trimmed = name.trim();
+          const id = generateId('cat');
+          const now = Date.now();
+          const newCat: RoadmapCategory = {
+            id,
+            name: trimmed || 'Untitled Roadmap',
+            color,
+            viewMode: get().viewMode,
+            collapsedPhases: [],
+            tasks: [],
+            createdAt: now,
+            updatedAt: now,
+          };
+          set((state) => ({
+            categories: [...state.categories, newCat],
+            activeCategoryId: id,
+            selectedNodeId: null,
+          }));
+          return id;
+        },
 
-      updateCategory: (categoryId, name, color) => {
-        const trimmed = name.trim();
-        if (!trimmed) return;
-        set((state) => ({
-          categories: state.categories.map((cat) =>
-            cat.id === categoryId ? { ...cat, name: trimmed, color } : cat
-          ),
-        }));
-      },
+        updateCategory: (categoryId, name, color) => {
+          const trimmed = name.trim();
+          if (!trimmed) return;
+          set((state) => ({
+            categories: state.categories.map((cat) =>
+              cat.id === categoryId
+                ? { ...cat, name: trimmed, color, updatedAt: Date.now() }
+                : cat
+            ),
+          }));
+        },
 
-      deleteCategory: (categoryId) => {
-        const state = get();
-        const index = state.categories.findIndex((c) => c.id === categoryId);
-        if (index === -1) return;
-        const removed = state.categories[index];
-        const prevActive = state.activeCategoryId;
+        deleteCategory: (categoryId) => {
+          const state = get();
+          const index = state.categories.findIndex((c) => c.id === categoryId);
+          if (index === -1) return;
+          const removed = state.categories[index];
+          const prevActive = state.activeCategoryId;
 
-        const nextCategories = state.categories.filter((c) => c.id !== categoryId);
-        let nextActive = prevActive;
-        if (prevActive === categoryId) {
-          nextActive = nextCategories[index]?.id || nextCategories[index - 1]?.id || null;
-        }
+          const nextCategories = state.categories.filter((c) => c.id !== categoryId);
+          let nextActive = prevActive;
+          if (prevActive === categoryId) {
+            nextActive = nextCategories[index]?.id || nextCategories[index - 1]?.id || null;
+          }
 
-        set({
-          categories: nextCategories,
-          activeCategoryId: nextActive,
-          selectedNodeId: null,
-        });
+          set({
+            categories: nextCategories,
+            activeCategoryId: nextActive,
+            selectedNodeId: null,
+          });
 
-        get().pushToast({
-          message: `Deleted "${removed.name}"`,
-          type: 'info',
-          undoLabel: 'Undo',
-          onUndo: () => {
-            set((curr) => {
-              const restored = [...curr.categories];
-              restored.splice(Math.min(index, restored.length), 0, removed);
+          get().pushToast({
+            message: `Deleted "${removed.name}"`,
+            type: 'info',
+            undoLabel: 'Undo',
+            onUndo: () => {
+              set((curr) => {
+                const restored = [...curr.categories];
+                restored.splice(Math.min(index, restored.length), 0, removed);
+                return {
+                  categories: restored,
+                  activeCategoryId: removed.id,
+                };
+              });
+            },
+          });
+        },
+
+        togglePhaseCollapse: (categoryId, phaseName) =>
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              const exists = cat.collapsedPhases.includes(phaseName);
               return {
-                categories: restored,
-                activeCategoryId: removed.id,
+                ...cat,
+                collapsedPhases: exists
+                  ? cat.collapsedPhases.filter((p) => p !== phaseName)
+                  : [...cat.collapsedPhases, phaseName],
               };
-            });
-          },
-        });
-      },
-
-      togglePhaseCollapse: (categoryId, phaseName) =>
-        set((state) => ({
-          categories: state.categories.map((cat) => {
-            if (cat.id !== categoryId) return cat;
-            const exists = cat.collapsedPhases.includes(phaseName);
-            return {
-              ...cat,
-              collapsedPhases: exists
-                ? cat.collapsedPhases.filter((p) => p !== phaseName)
-                : [...cat.collapsedPhases, phaseName],
-            };
-          }),
-        })),
-
-      importTemplate: (template) => {
-        const id = generateId('cat');
-        const now = Date.now();
-        const newCat: RoadmapCategory = {
-          id,
-          name: template.name,
-          color: template.color,
-          viewMode: 'roadmap',
-          collapsedPhases: [],
-          tasks: template.tasks.map((t, idx) => ({
-            id: generateId('task'),
-            title: t.title,
-            phase: t.phase,
-            completed: false,
-            difficulty: t.difficulty,
-            estimatedMinutes: t.estimatedMinutes,
-            note: t.note || '',
-            url: t.url || '',
-            completedAt: null,
-            reviewIntervalDays: null,
-            reviewDueAt: null,
-            createdAt: now + idx,
+            }),
           })),
-          createdAt: now,
-        };
-        set((state) => ({
-          categories: [...state.categories, newCat],
-          activeCategoryId: id,
-          viewMode: 'roadmap',
-          selectedNodeId: null,
-        }));
-        return id;
-      },
 
-      importSharedRoadmap: (payload) => {
-        const id = generateId('cat');
-        const now = Date.now();
-        const today = getTodayISO();
-        const newCat: RoadmapCategory = {
-          id,
-          name: payload.name.trim() || 'Shared Roadmap',
-          color: payload.color || '#6366F1',
-          viewMode: 'roadmap',
-          collapsedPhases: [],
-          tasks: payload.tasks.map((t, idx) => ({
-            id: generateId('task'),
-            title: String(t.t || 'Untitled Step').slice(0, 240),
-            phase: typeof t.p === 'string' ? t.p : '',
-            completed: Boolean(t.c),
-            difficulty: t.d === 'easy' || t.d === 'hard' ? t.d : 'medium',
-            estimatedMinutes: typeof t.m === 'number' && t.m > 0 ? t.m : 30,
-            note: typeof t.n === 'string' ? t.n : '',
-            url: typeof t.u === 'string' ? t.u : '',
-            completedAt: t.c ? today : null,
-            reviewIntervalDays: null,
-            reviewDueAt: null,
-            createdAt: now + idx,
-          })),
-          createdAt: now,
-        };
-        set((state) => ({
-          categories: [...state.categories, newCat],
-          activeCategoryId: id,
-          viewMode: 'roadmap',
-          selectedNodeId: null,
-        }));
-        return id;
-      },
-
-      addTask: (categoryId, title, options) => {
-        const trimmed = title.trim();
-        if (!trimmed) return;
-        set((state) => ({
-          categories: state.categories.map((cat) => {
-            if (cat.id !== categoryId) return cat;
-            const lastPhaseTask = [...cat.tasks].reverse().find((t) => t.phase.trim());
-            const phase =
-              options?.phase !== undefined
-                ? options.phase.trim()
-                : lastPhaseTask
-                  ? lastPhaseTask.phase
-                  : '';
-
-            const task: TaskItem = {
+        importTemplate: (template) => {
+          const id = generateId('cat');
+          const now = Date.now();
+          const newCat: RoadmapCategory = {
+            id,
+            name: template.name,
+            color: template.color,
+            description: template.description,
+            viewMode: 'roadmap',
+            collapsedPhases: [],
+            tasks: template.tasks.map((t, idx) => ({
               id: generateId('task'),
-              title: trimmed,
-              phase,
+              title: t.title,
+              phase: t.phase,
               completed: false,
-              difficulty: options?.difficulty || 'medium',
-              estimatedMinutes: options?.estimatedMinutes || 30,
-              note: '',
-              url: '',
-              completedAt: null,
-              reviewIntervalDays: null,
-              reviewDueAt: null,
-              createdAt: Date.now(),
-            };
-            return { ...cat, tasks: [...cat.tasks, task] };
-          }),
-        }));
-      },
-
-      importParsedTasks: (categoryId, items) => {
-        if (items.length === 0) return 0;
-        const now = Date.now();
-        set((state) => ({
-          categories: state.categories.map((cat) => {
-            if (cat.id !== categoryId) return cat;
-            const created: TaskItem[] = items.map((item, idx) => ({
-              id: generateId('task'),
-              title: item.title,
-              phase: item.phase,
-              completed: false,
-              difficulty: item.difficulty,
-              estimatedMinutes: item.estimatedMinutes,
-              note: '',
-              url: '',
+              status: 'pending',
+              difficulty: t.difficulty,
+              estimatedMinutes: t.estimatedMinutes,
+              note: t.note || '',
+              url: t.url || '',
               completedAt: null,
               reviewIntervalDays: null,
               reviewDueAt: null,
               createdAt: now + idx,
-            }));
-            return { ...cat, tasks: [...cat.tasks, ...created] };
-          }),
-        }));
-        return items.length;
-      },
-
-      toggleTask: (categoryId, taskId) => {
-        const today = getTodayISO();
-        set((state) => {
-          const nextLog = { ...state.activityLog };
-          const nextCategories = state.categories.map((cat) => {
-            if (cat.id !== categoryId) return cat;
-            return {
-              ...cat,
-              tasks: cat.tasks.map((task) => {
-                if (task.id !== taskId) return task;
-                const nowCompleted = !task.completed;
-                if (nowCompleted) {
-                  nextLog[today] = (nextLog[today] || 0) + 1;
-                  return {
-                    ...task,
-                    completed: true,
-                    completedAt: today,
-                    reviewDueAt: task.reviewIntervalDays
-                      ? addDaysISO(new Date(), task.reviewIntervalDays)
-                      : task.reviewDueAt,
-                  };
-                } else {
-                  if (task.completedAt && nextLog[task.completedAt]) {
-                    nextLog[task.completedAt] = Math.max(0, nextLog[task.completedAt] - 1);
-                    if (nextLog[task.completedAt] === 0) delete nextLog[task.completedAt];
-                  }
-                  return {
-                    ...task,
-                    completed: false,
-                    completedAt: null,
-                  };
-                }
-              }),
-            };
-          });
-          return { categories: nextCategories, activityLog: nextLog };
-        });
-      },
-
-      updateTask: (categoryId, taskId, patch) =>
-        set((state) => ({
-          categories: state.categories.map((cat) => {
-            if (cat.id !== categoryId) return cat;
-            return {
-              ...cat,
-              tasks: cat.tasks.map((task) => (task.id === taskId ? { ...task, ...patch } : task)),
-            };
-          }),
-        })),
-
-      deleteTask: (categoryId, taskId) => {
-        const state = get();
-        const cat = state.categories.find((c) => c.id === categoryId);
-        if (!cat) return;
-        const index = cat.tasks.findIndex((t) => t.id === taskId);
-        if (index === -1) return;
-        const removed = cat.tasks[index];
-
-        set((curr) => ({
-          categories: curr.categories.map((c) =>
-            c.id === categoryId ? { ...c, tasks: c.tasks.filter((t) => t.id !== taskId) } : c
-          ),
-          selectedNodeId: curr.selectedNodeId === taskId ? null : curr.selectedNodeId,
-          focus:
-            curr.focus.taskId === taskId
-              ? { ...curr.focus, taskId: null, categoryId: null, isRunning: false }
-              : curr.focus,
-        }));
-
-        get().pushToast({
-          message: 'Item deleted',
-          type: 'info',
-          undoLabel: 'Undo',
-          onUndo: () => {
-            set((curr) => ({
-              categories: curr.categories.map((c) => {
-                if (c.id !== categoryId) return c;
-                const next = [...c.tasks];
-                next.splice(Math.min(index, next.length), 0, removed);
-                return { ...c, tasks: next };
-              }),
-            }));
-          },
-        });
-      },
-
-      reorderTasks: (categoryId, sourceId, targetId, insertAfter) =>
-        set((state) => ({
-          categories: state.categories.map((cat) => {
-            if (cat.id !== categoryId) return cat;
-            const list = [...cat.tasks];
-            const fromIdx = list.findIndex((t) => t.id === sourceId);
-            if (fromIdx === -1) return cat;
-            const [moved] = list.splice(fromIdx, 1);
-            let toIdx = list.findIndex((t) => t.id === targetId);
-            if (toIdx === -1) {
-              list.push(moved);
-            } else {
-              if (insertAfter) toIdx += 1;
-              list.splice(toIdx, 0, moved);
-            }
-            return { ...cat, tasks: list };
-          }),
-        })),
-
-      scheduleReview: (categoryId, taskId, intervalDays) =>
-        set((state) => ({
-          categories: state.categories.map((cat) => {
-            if (cat.id !== categoryId) return cat;
-            return {
-              ...cat,
-              tasks: cat.tasks.map((t) => {
-                if (t.id !== taskId) return t;
-                return {
-                  ...t,
-                  reviewIntervalDays: intervalDays,
-                  reviewDueAt: intervalDays ? addDaysISO(new Date(), intervalDays) : null,
-                };
-              }),
-            };
-          }),
-        })),
-
-      markReviewed: (categoryId, taskId) =>
-        set((state) => ({
-          categories: state.categories.map((cat) => {
-            if (cat.id !== categoryId) return cat;
-            return {
-              ...cat,
-              tasks: cat.tasks.map((t) => {
-                if (t.id !== taskId) return t;
-                const nextInterval = t.reviewIntervalDays || 3;
-                return {
-                  ...t,
-                  reviewDueAt: addDaysISO(new Date(), nextInterval),
-                };
-              }),
-            };
-          }),
-        })),
-
-      replaceAllData: (data) =>
-        set((state) => {
-          const rawCategories = Array.isArray(data.categories) ? data.categories : state.categories;
-          const categories = rawCategories.map((cat) => ({
-            ...cat,
-            collapsedPhases: Array.isArray(cat.collapsedPhases) ? cat.collapsedPhases : [],
-            tasks: Array.isArray(cat.tasks) ? cat.tasks.map(migrateTaskInlinePhase) : [],
-          }));
-          const activeCategoryId =
-            data.activeCategoryId && categories.some((c) => c.id === data.activeCategoryId)
-              ? data.activeCategoryId
-              : categories[0]?.id || null;
-          return {
-            categories,
-            activeCategoryId,
-            viewMode: data.viewMode || state.viewMode,
-            theme: data.theme || state.theme,
-            activityLog: data.activityLog || state.activityLog,
-            selectedNodeId: null,
+            })),
+            createdAt: now,
+            updatedAt: now,
           };
-        }),
+          set((state) => ({
+            categories: [...state.categories, newCat],
+            activeCategoryId: id,
+            viewMode: 'roadmap',
+            selectedNodeId: null,
+          }));
+          return id;
+        },
 
-      startFocusForTask: (categoryId, taskId) =>
-        set({
-          focus: {
-            categoryId,
-            taskId,
-            mode: 'focus',
-            durationSec: 25 * 60,
-            remainingSec: 25 * 60,
-            isRunning: true,
-          },
-        }),
+        importSharedRoadmap: (payload) => {
+          const id = generateId('cat');
+          const now = Date.now();
+          const today = getTodayISO();
+          const newCat: RoadmapCategory = {
+            id,
+            name: payload.name.trim() || 'Shared Roadmap',
+            color: payload.color || '#6366F1',
+            viewMode: 'roadmap',
+            collapsedPhases: [],
+            tasks: payload.tasks.map((t, idx) => {
+              const completed = Boolean(t.c);
+              return {
+                id: generateId('task'),
+                title: String(t.t || 'Untitled Step').slice(0, 240),
+                phase: typeof t.p === 'string' ? t.p : '',
+                completed,
+                status: completed ? 'completed' : 'pending',
+                difficulty: t.d === 'easy' || t.d === 'hard' ? t.d : 'medium',
+                estimatedMinutes: typeof t.m === 'number' && t.m > 0 ? t.m : 30,
+                note: typeof t.n === 'string' ? t.n : '',
+                url: typeof t.u === 'string' ? t.u : '',
+                completedAt: completed ? today : null,
+                reviewIntervalDays: null,
+                reviewDueAt: null,
+                createdAt: now + idx,
+              };
+            }),
+            createdAt: now,
+            updatedAt: now,
+          };
+          set((state) => ({
+            categories: [...state.categories, newCat],
+            activeCategoryId: id,
+            viewMode: 'roadmap',
+            selectedNodeId: null,
+          }));
+          return id;
+        },
 
-      setFocusMode: (mode) =>
-        set((state) => {
-          const dur = mode === 'break' ? 5 * 60 : 25 * 60;
-          return {
+        addTask: (categoryId, title, options) => {
+          const trimmed = title.trim();
+          if (!trimmed) return;
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              const lastPhaseTask = [...cat.tasks].reverse().find((t) => t.phase.trim());
+              const phase =
+                options?.phase !== undefined
+                  ? options.phase.trim()
+                  : lastPhaseTask
+                    ? lastPhaseTask.phase
+                    : '';
+
+              const task: TaskItem = {
+                id: generateId('task'),
+                title: trimmed,
+                phase,
+                completed: false,
+                status: 'pending',
+                difficulty: options?.difficulty || 'medium',
+                estimatedMinutes: options?.estimatedMinutes || 30,
+                note: '',
+                url: '',
+                completedAt: null,
+                reviewIntervalDays: null,
+                reviewDueAt: null,
+                createdAt: Date.now(),
+              };
+              return { ...cat, tasks: [...cat.tasks, task], updatedAt: Date.now() };
+            }),
+          }));
+        },
+
+        importParsedTasks: (categoryId, items) => {
+          if (items.length === 0) return 0;
+          const now = Date.now();
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              const created: TaskItem[] = items.map((item, idx) => ({
+                id: generateId('task'),
+                title: item.title,
+                phase: item.phase,
+                completed: false,
+                status: 'pending',
+                difficulty: item.difficulty,
+                estimatedMinutes: item.estimatedMinutes,
+                note: '',
+                url: '',
+                completedAt: null,
+                reviewIntervalDays: null,
+                reviewDueAt: null,
+                createdAt: now + idx,
+              }));
+              return { ...cat, tasks: [...cat.tasks, ...created], updatedAt: now };
+            }),
+          }));
+          return items.length;
+        },
+
+        toggleTask: (categoryId, taskId) => {
+          const today = getTodayISO();
+          set((state) => {
+            const nextLog = { ...state.activityLog };
+            const nextCategories = state.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              return {
+                ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((task) => {
+                  if (task.id !== taskId) return task;
+                  const nowCompleted = !task.completed;
+                  if (nowCompleted) {
+                    nextLog[today] = (nextLog[today] || 0) + 1;
+                    return {
+                      ...task,
+                      completed: true,
+                      status: 'completed' as TaskStatus,
+                      completedAt: today,
+                      reviewDueAt: task.reviewIntervalDays
+                        ? addDaysISO(new Date(), task.reviewIntervalDays)
+                        : task.reviewDueAt,
+                    };
+                  } else {
+                    if (task.completedAt && nextLog[task.completedAt]) {
+                      nextLog[task.completedAt] = Math.max(0, nextLog[task.completedAt] - 1);
+                      if (nextLog[task.completedAt] === 0) delete nextLog[task.completedAt];
+                    }
+                    return {
+                      ...task,
+                      completed: false,
+                      status: 'pending' as TaskStatus,
+                      completedAt: null,
+                    };
+                  }
+                }),
+              };
+            });
+            return { categories: nextCategories, activityLog: nextLog };
+          });
+        },
+
+        updateTask: (categoryId, taskId, patch) =>
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              return {
+                ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((task) => {
+                  if (task.id !== taskId) return task;
+                  const nextCompleted =
+                    patch.status !== undefined
+                      ? patch.status === 'completed'
+                      : patch.completed !== undefined
+                        ? patch.completed
+                        : task.completed;
+                  const nextStatus =
+                    patch.status !== undefined
+                      ? patch.status
+                      : patch.completed !== undefined
+                        ? patch.completed
+                          ? ('completed' as TaskStatus)
+                          : ('pending' as TaskStatus)
+                        : task.status;
+
+                  return {
+                    ...task,
+                    ...patch,
+                    completed: nextCompleted,
+                    status: nextStatus,
+                  };
+                }),
+              };
+            }),
+          })),
+
+        deleteTask: (categoryId, taskId) => {
+          const state = get();
+          const cat = state.categories.find((c) => c.id === categoryId);
+          if (!cat) return;
+          const index = cat.tasks.findIndex((t) => t.id === taskId);
+          if (index === -1) return;
+          const removed = cat.tasks[index];
+
+          set((curr) => ({
+            categories: curr.categories.map((c) =>
+              c.id === categoryId
+                ? {
+                    ...c,
+                    updatedAt: Date.now(),
+                    tasks: c.tasks
+                      .filter((t) => t.id !== taskId)
+                      .map((t) =>
+                        t.prerequisiteIds?.includes(taskId)
+                          ? {
+                              ...t,
+                              prerequisiteIds: t.prerequisiteIds.filter((id) => id !== taskId),
+                            }
+                          : t
+                      ),
+                  }
+                : c
+            ),
+            selectedNodeId: curr.selectedNodeId === taskId ? null : curr.selectedNodeId,
+            focus:
+              curr.focus.taskId === taskId
+                ? { ...curr.focus, taskId: null, categoryId: null, isRunning: false }
+                : curr.focus,
+          }));
+
+          get().pushToast({
+            message: 'Item deleted',
+            type: 'info',
+            undoLabel: 'Undo',
+            onUndo: () => {
+              set((curr) => ({
+                categories: curr.categories.map((c) => {
+                  if (c.id !== categoryId) return c;
+                  const next = [...c.tasks];
+                  next.splice(Math.min(index, next.length), 0, removed);
+                  return { ...c, tasks: next };
+                }),
+              }));
+            },
+          });
+        },
+
+        reorderTasks: (categoryId, sourceId, targetId, insertAfter) =>
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              const list = [...cat.tasks];
+              const fromIdx = list.findIndex((t) => t.id === sourceId);
+              if (fromIdx === -1) return cat;
+              const [moved] = list.splice(fromIdx, 1);
+              let toIdx = list.findIndex((t) => t.id === targetId);
+              if (toIdx === -1) {
+                list.push(moved);
+              } else {
+                if (insertAfter) toIdx += 1;
+                list.splice(toIdx, 0, moved);
+              }
+              return { ...cat, tasks: list, updatedAt: Date.now() };
+            }),
+          })),
+
+        scheduleReview: (categoryId, taskId, intervalDays) =>
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              return {
+                ...cat,
+                tasks: cat.tasks.map((t) => {
+                  if (t.id !== taskId) return t;
+                  return {
+                    ...t,
+                    reviewIntervalDays: intervalDays,
+                    reviewDueAt: intervalDays ? addDaysISO(new Date(), intervalDays) : null,
+                  };
+                }),
+              };
+            }),
+          })),
+
+        markReviewed: (categoryId, taskId) =>
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              return {
+                ...cat,
+                tasks: cat.tasks.map((t) => {
+                  if (t.id !== taskId) return t;
+                  const nextInterval = t.reviewIntervalDays || 3;
+                  return {
+                    ...t,
+                    reviewDueAt: addDaysISO(new Date(), nextInterval),
+                  };
+                }),
+              };
+            }),
+          })),
+
+        /* ==================== V2 TASK ACTIONS ==================== */
+
+        setTaskStatus: (roadmapId, taskId, status) => {
+          const today = getTodayISO();
+          set((state) => {
+            const nextLog = { ...state.activityLog };
+            const nextCategories = state.categories.map((cat) => {
+              if (cat.id !== roadmapId) return cat;
+              return {
+                ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((task) => {
+                  if (task.id !== taskId) return task;
+                  const wasCompleted = task.completed;
+                  const nowCompleted = status === 'completed';
+
+                  if (!wasCompleted && nowCompleted) {
+                    nextLog[today] = (nextLog[today] || 0) + 1;
+                    return {
+                      ...task,
+                      status,
+                      completed: true,
+                      completedAt: today,
+                      reviewDueAt: task.reviewIntervalDays
+                        ? addDaysISO(new Date(), task.reviewIntervalDays)
+                        : task.reviewDueAt,
+                    };
+                  }
+
+                  if (wasCompleted && !nowCompleted) {
+                    if (task.completedAt && nextLog[task.completedAt]) {
+                      nextLog[task.completedAt] = Math.max(0, nextLog[task.completedAt] - 1);
+                      if (nextLog[task.completedAt] === 0) delete nextLog[task.completedAt];
+                    }
+                    return {
+                      ...task,
+                      status,
+                      completed: false,
+                      completedAt: null,
+                    };
+                  }
+
+                  return {
+                    ...task,
+                    status,
+                    completed: nowCompleted,
+                  };
+                }),
+              };
+            });
+            return { categories: nextCategories, activityLog: nextLog };
+          });
+        },
+
+        addSubtask: (roadmapId, taskId, title) => {
+          const trimmed = title.trim();
+          if (!trimmed) return;
+          const newSubtask: Subtask = {
+            id: generateId('sub'),
+            title: trimmed,
+            completed: false,
+          };
+          set((state) => ({
+            categories: state.categories.map((cat) =>
+              cat.id !== roadmapId
+                ? cat
+                : {
+                    ...cat,
+                    updatedAt: Date.now(),
+                    tasks: cat.tasks.map((t) =>
+                      t.id !== taskId
+                        ? t
+                        : { ...t, subtasks: [...(t.subtasks || []), newSubtask] }
+                    ),
+                  }
+            ),
+          }));
+        },
+
+        toggleSubtask: (roadmapId, taskId, subtaskId) =>
+          set((state) => ({
+            categories: state.categories.map((cat) =>
+              cat.id !== roadmapId
+                ? cat
+                : {
+                    ...cat,
+                    updatedAt: Date.now(),
+                    tasks: cat.tasks.map((t) =>
+                      t.id !== taskId
+                        ? t
+                        : {
+                            ...t,
+                            subtasks: (t.subtasks || []).map((sub) =>
+                              sub.id === subtaskId ? { ...sub, completed: !sub.completed } : sub
+                            ),
+                          }
+                    ),
+                  }
+            ),
+          })),
+
+        deleteSubtask: (roadmapId, taskId, subtaskId) =>
+          set((state) => ({
+            categories: state.categories.map((cat) =>
+              cat.id !== roadmapId
+                ? cat
+                : {
+                    ...cat,
+                    updatedAt: Date.now(),
+                    tasks: cat.tasks.map((t) =>
+                      t.id !== taskId
+                        ? t
+                        : {
+                            ...t,
+                            subtasks: (t.subtasks || []).filter((sub) => sub.id !== subtaskId),
+                          }
+                    ),
+                  }
+            ),
+          })),
+
+        addResource: (roadmapId, taskId, resource) => {
+          const trimmedTitle = resource.title.trim();
+          if (!trimmedTitle) return;
+          const newRes: Resource = {
+            id: resource.id || generateId('res'),
+            title: trimmedTitle,
+            url: resource.url.trim(),
+            type: resource.type || 'website',
+            completed: Boolean(resource.completed),
+            isFavorite: Boolean(resource.isFavorite),
+            rating: resource.rating,
+            notes: resource.notes,
+          };
+          set((state) => ({
+            categories: state.categories.map((cat) =>
+              cat.id !== roadmapId
+                ? cat
+                : {
+                    ...cat,
+                    updatedAt: Date.now(),
+                    tasks: cat.tasks.map((t) =>
+                      t.id !== taskId
+                        ? t
+                        : { ...t, resources: [...(t.resources || []), newRes] }
+                    ),
+                  }
+            ),
+          }));
+        },
+
+        updateResource: (roadmapId, taskId, resourceId, patch) =>
+          set((state) => ({
+            categories: state.categories.map((cat) =>
+              cat.id !== roadmapId
+                ? cat
+                : {
+                    ...cat,
+                    updatedAt: Date.now(),
+                    tasks: cat.tasks.map((t) =>
+                      t.id !== taskId
+                        ? t
+                        : {
+                            ...t,
+                            resources: (t.resources || []).map((res) =>
+                              res.id === resourceId ? { ...res, ...patch } : res
+                            ),
+                          }
+                    ),
+                  }
+            ),
+          })),
+
+        deleteResource: (roadmapId, taskId, resourceId) =>
+          set((state) => ({
+            categories: state.categories.map((cat) =>
+              cat.id !== roadmapId
+                ? cat
+                : {
+                    ...cat,
+                    updatedAt: Date.now(),
+                    tasks: cat.tasks.map((t) =>
+                      t.id !== taskId
+                        ? t
+                        : {
+                            ...t,
+                            resources: (t.resources || []).filter((res) => res.id !== resourceId),
+                          }
+                    ),
+                  }
+            ),
+          })),
+
+        setTaskPrerequisites: (roadmapId, taskId, prerequisiteIds) =>
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== roadmapId) return cat;
+              const validIds = new Set(cat.tasks.map((t) => t.id));
+              const deduped = Array.from(new Set(prerequisiteIds));
+
+              const safePrereqs = deduped.filter(
+                (pid) =>
+                  pid !== taskId &&
+                  validIds.has(pid) &&
+                  !wouldCreatePrerequisiteCycle(cat.tasks, taskId, pid)
+              );
+
+              return {
+                ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((t) =>
+                  t.id === taskId ? { ...t, prerequisiteIds: safePrereqs } : t
+                ),
+              };
+            }),
+          })),
+
+        isTaskLocked: (roadmapId, taskId) => {
+          const cat = get().categories.find((c) => c.id === roadmapId);
+          if (!cat) return false;
+          const task = cat.tasks.find((t) => t.id === taskId);
+          if (!task?.prerequisiteIds || task.prerequisiteIds.length === 0) return false;
+
+          const taskMap = new Map(cat.tasks.map((t) => [t.id, t]));
+          return task.prerequisiteIds.some((pid) => {
+            const prereq = taskMap.get(pid);
+            return Boolean(prereq && !prereq.completed && prereq.status !== 'completed');
+          });
+        },
+
+        replaceAllData: (data) =>
+          set((state) => {
+            const rawCategories = Array.isArray(data.categories) ? data.categories : state.categories;
+            const categories = rawCategories.map((cat) => ({
+              ...cat,
+              collapsedPhases: Array.isArray(cat.collapsedPhases) ? cat.collapsedPhases : [],
+              tasks: Array.isArray(cat.tasks) ? cat.tasks.map(migrateTaskInlinePhase) : [],
+            }));
+            const activeCategoryId =
+              data.activeCategoryId && categories.some((c) => c.id === data.activeCategoryId)
+                ? data.activeCategoryId
+                : categories[0]?.id || null;
+            return {
+              categories,
+              activeCategoryId,
+              viewMode: data.viewMode || state.viewMode,
+              theme: data.theme || state.theme,
+              activityLog: data.activityLog || state.activityLog,
+              selectedNodeId: null,
+            };
+          }),
+
+        startFocusForTask: (categoryId, taskId) =>
+          set({
+            focus: {
+              categoryId,
+              taskId,
+              mode: 'focus',
+              durationSec: 25 * 60,
+              remainingSec: 25 * 60,
+              isRunning: true,
+            },
+          }),
+
+        setFocusMode: (mode) =>
+          set((state) => {
+            const dur = mode === 'break' ? 5 * 60 : 25 * 60;
+            return {
+              focus: {
+                ...state.focus,
+                mode,
+                durationSec: dur,
+                remainingSec: dur,
+                isRunning: false,
+              },
+            };
+          }),
+
+        toggleFocusRunning: () =>
+          set((state) => {
+            const nextRemaining =
+              state.focus.remainingSec <= 0 ? state.focus.durationSec : state.focus.remainingSec;
+            return {
+              focus: {
+                ...state.focus,
+                remainingSec: nextRemaining,
+                isRunning: !state.focus.isRunning,
+              },
+            };
+          }),
+
+        tickFocusTimer: () => {
+          const curr = get().focus;
+          if (!curr.isRunning) return false;
+          if (curr.remainingSec > 1) {
+            set({ focus: { ...curr, remainingSec: curr.remainingSec - 1 } });
+            return false;
+          }
+          set({ focus: { ...curr, remainingSec: 0, isRunning: false } });
+          return true;
+        },
+
+        resetFocusTimer: () =>
+          set((state) => ({
             focus: {
               ...state.focus,
-              mode,
-              durationSec: dur,
-              remainingSec: dur,
+              remainingSec: state.focus.durationSec,
               isRunning: false,
             },
-          };
-        }),
+          })),
 
-      toggleFocusRunning: () =>
-        set((state) => {
-          const nextRemaining =
-            state.focus.remainingSec <= 0 ? state.focus.durationSec : state.focus.remainingSec;
-          return {
+        closeFocus: () =>
+          set({
             focus: {
-              ...state.focus,
-              remainingSec: nextRemaining,
-              isRunning: !state.focus.isRunning,
+              taskId: null,
+              categoryId: null,
+              mode: 'focus',
+              durationSec: 25 * 60,
+              remainingSec: 25 * 60,
+              isRunning: false,
             },
-          };
+          }),
+
+        pushToast: (toast) => {
+          const id = generateId('toast');
+          set((state) => ({
+            toasts: [...state.toasts, { ...toast, id }],
+          }));
+          setTimeout(() => {
+            get().dismissToast(id);
+          }, 4500);
+        },
+
+        dismissToast: (id) =>
+          set((state) => ({
+            toasts: state.toasts.filter((t) => t.id !== id),
+          })),
+      }),
+      {
+        limit: 50,
+        partialize: (state): StepifyTemporalSnapshot => ({
+          categories: state.categories,
+          activeCategoryId: state.activeCategoryId,
+          activityLog: state.activityLog,
         }),
-
-      tickFocusTimer: () => {
-        const curr = get().focus;
-        if (!curr.isRunning) return false;
-        if (curr.remainingSec > 1) {
-          set({ focus: { ...curr, remainingSec: curr.remainingSec - 1 } });
-          return false;
-        }
-        set({ focus: { ...curr, remainingSec: 0, isRunning: false } });
-        return true;
-      },
-
-      resetFocusTimer: () =>
-        set((state) => ({
-          focus: {
-            ...state.focus,
-            remainingSec: state.focus.durationSec,
-            isRunning: false,
-          },
-        })),
-
-      closeFocus: () =>
-        set({
-          focus: {
-            taskId: null,
-            categoryId: null,
-            mode: 'focus',
-            durationSec: 25 * 60,
-            remainingSec: 25 * 60,
-            isRunning: false,
-          },
-        }),
-
-      pushToast: (toast) => {
-        const id = generateId('toast');
-        set((state) => ({
-          toasts: [...state.toasts, { ...toast, id }],
-        }));
-        setTimeout(() => {
-          get().dismissToast(id);
-        }, 4500);
-      },
-
-      dismissToast: (id) =>
-        set((state) => ({
-          toasts: state.toasts.filter((t) => t.id !== id),
-        })),
-    }),
+        equality: (past, current) =>
+          past.categories === current.categories &&
+          past.activeCategoryId === current.activeCategoryId &&
+          past.activityLog === current.activityLog,
+      }
+    ),
     {
       name: 'stepify_next_state_v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => dexieStorage),
       partialize: (state) => ({
         categories: state.categories,
         activeCategoryId: state.activeCategoryId,
@@ -686,7 +1062,6 @@ export const useStepifyStore = create<StepifyStore>()(
           tasks: Array.isArray(cat.tasks) ? cat.tasks.map(migrateTaskInlinePhase) : [],
         }));
 
-        // Migrate legacy theme names to new minimal monochrome themes
         const rawTheme = persisted.theme as string | undefined;
         let migratedTheme = currentState.theme;
         if (rawTheme === 'obsidian' || rawTheme === 'paper-light' || rawTheme === 'graphite') {
@@ -708,6 +1083,9 @@ export const useStepifyStore = create<StepifyStore>()(
       },
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
+        queueMicrotask(() => {
+          useStepifyStore.temporal.getState().clear();
+        });
       },
     }
   )
