@@ -11,7 +11,7 @@
 
 ---
 
-## Key Features
+##  Key Features
 
 ### 1. Interactive Visual Roadmap (`@xyflow/react`)
 - **3-Column Winding Snake Layout:** Automatically organizes tasks per phase into a compact 3-column winding grid (`left → right`, then `right → left`) separated by full-width collapsible **Phase Milestone** banners.
