@@ -2,23 +2,99 @@
 
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Book,
+  BookOpen,
   Check,
   Clock,
+  Dumbbell,
   ExternalLink,
+  FileText,
+  Github,
+  Globe,
+  GraduationCap,
+  ListChecks,
+  Lock,
   Play,
+  Plus,
   RotateCcw,
+  Star,
+  StickyNote,
   Trash2,
   X,
+  Youtube,
 } from 'lucide-react';
+import { useState } from 'react';
 import { formatDomain, normalizeUrl } from '@/lib/utils';
 import { useStepifyStore } from '@/store/useStepifyStore';
-import type { Difficulty, ReviewInterval, RoadmapCategory } from '@/types/stepify';
+import type {
+  Difficulty,
+  ResourceType,
+  ReviewInterval,
+  RoadmapCategory,
+  TaskPriority,
+  TaskStatus,
+} from '@/types/stepify';
 
 interface NodeDrawerProps {
   category: RoadmapCategory;
 }
 
+const STATUS_OPTIONS: Array<{ id: TaskStatus; label: string }> = [
+  { id: 'pending', label: 'Pending' },
+  { id: 'in_progress', label: 'In Progress' },
+  { id: 'completed', label: 'Completed' },
+  { id: 'needs_review', label: 'Review' },
+];
+
+const PRIORITY_OPTIONS: Array<{ id: TaskPriority; label: string }> = [
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
+];
+
+const RESOURCE_TYPES: Array<{ id: ResourceType; label: string }> = [
+  { id: 'article', label: 'Article' },
+  { id: 'docs', label: 'Docs' },
+  { id: 'youtube', label: 'YouTube' },
+  { id: 'course', label: 'Course' },
+  { id: 'book', label: 'Book' },
+  { id: 'github', label: 'GitHub' },
+  { id: 'exercise', label: 'Exercise' },
+  { id: 'website', label: 'Website' },
+  { id: 'note', label: 'Note' },
+];
+
+function ResourceTypeIcon({ type }: { type: ResourceType }) {
+  const cls = 'h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]';
+  switch (type) {
+    case 'youtube':
+      return <Youtube className={cls} />;
+    case 'course':
+      return <GraduationCap className={cls} />;
+    case 'article':
+      return <FileText className={cls} />;
+    case 'docs':
+      return <BookOpen className={cls} />;
+    case 'book':
+      return <Book className={cls} />;
+    case 'github':
+      return <Github className={cls} />;
+    case 'exercise':
+      return <Dumbbell className={cls} />;
+    case 'note':
+      return <StickyNote className={cls} />;
+    default:
+      return <Globe className={cls} />;
+  }
+}
+
 export function NodeDrawer({ category }: NodeDrawerProps) {
+  const [subtaskDraft, setSubtaskDraft] = useState('');
+  const [resTitle, setResTitle] = useState('');
+  const [resUrl, setResUrl] = useState('');
+  const [resType, setResType] = useState<ResourceType>('docs');
+  const [prereqsOpen, setPrereqsOpen] = useState(false);
+
   const selectedNodeId = useStepifyStore((s) => s.selectedNodeId);
   const setSelectedNodeId = useStepifyStore((s) => s.setSelectedNodeId);
   const updateTask = useStepifyStore((s) => s.updateTask);
@@ -28,9 +104,66 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
   const startFocusForTask = useStepifyStore((s) => s.startFocusForTask);
   const pushToast = useStepifyStore((s) => s.pushToast);
 
+  // v2 actions
+  const setTaskStatus = useStepifyStore((s) => s.setTaskStatus);
+  const addSubtask = useStepifyStore((s) => s.addSubtask);
+  const toggleSubtask = useStepifyStore((s) => s.toggleSubtask);
+  const deleteSubtask = useStepifyStore((s) => s.deleteSubtask);
+  const addResource = useStepifyStore((s) => s.addResource);
+  const updateResource = useStepifyStore((s) => s.updateResource);
+  const deleteResource = useStepifyStore((s) => s.deleteResource);
+  const setTaskPrerequisites = useStepifyStore((s) => s.setTaskPrerequisites);
+  const isTaskLocked = useStepifyStore((s) => s.isTaskLocked);
+
   const task = category.tasks.find((t) => t.id === selectedNodeId) || null;
   const upNextId = category.tasks.find((t) => !t.completed)?.id || null;
   const validUrl = task ? normalizeUrl(task.url) : '';
+  const locked = task ? isTaskLocked(category.id, task.id) : false;
+
+  const effectiveStatus: TaskStatus = task
+    ? task.status || (task.completed ? 'completed' : 'pending')
+    : 'pending';
+  const effectivePriority: TaskPriority = task?.priority || 'medium';
+
+  const subtasks = task?.subtasks || [];
+  const subtasksDone = subtasks.filter((s) => s.completed).length;
+
+  const resources = task?.resources || [];
+  const prerequisiteIds = task?.prerequisiteIds || [];
+  const otherTasks = task ? category.tasks.filter((t) => t.id !== task.id) : [];
+
+  const incompletePrereqs = task
+    ? category.tasks.filter(
+        (t) => prerequisiteIds.includes(t.id) && !t.completed && t.status !== 'completed'
+      )
+    : [];
+
+  const handleAddSubtask = () => {
+    if (!task || !subtaskDraft.trim()) return;
+    addSubtask(category.id, task.id, subtaskDraft);
+    setSubtaskDraft('');
+  };
+
+  const handleAddResource = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!task || !resTitle.trim()) return;
+    addResource(category.id, task.id, {
+      title: resTitle,
+      url: resUrl,
+      type: resType,
+    });
+    setResTitle('');
+    setResUrl('');
+  };
+
+  const togglePrereq = (prereqId: string) => {
+    if (!task) return;
+    const exists = prerequisiteIds.includes(prereqId);
+    const next = exists
+      ? prerequisiteIds.filter((id) => id !== prereqId)
+      : [...prerequisiteIds, prereqId];
+    setTaskPrerequisites(category.id, task.id, next);
+  };
 
   return (
     <AnimatePresence>
@@ -50,7 +183,7 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', stiffness: 380, damping: 36 }}
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[400px] flex-col shadow-2xl"
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[430px] flex-col shadow-2xl"
             style={{
               backgroundColor: 'var(--bg-sidebar)',
               borderLeft: '1px solid var(--border-hairline)',
@@ -63,9 +196,21 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
               style={{ borderBottom: '1px solid var(--border-hairline)' }}
             >
               <div className="flex items-center gap-2.5">
-                {task.completed ? (
+                {locked && !task.completed ? (
+                  <span className="font-mono-num inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    <Lock className="h-3 w-3" />
+                    Locked
+                  </span>
+                ) : task.completed ? (
                   <span className="font-mono-num text-[11px] font-medium uppercase tracking-wider text-[var(--accent-emerald)]">
                     Completed
+                  </span>
+                ) : effectiveStatus === 'needs_review' ? (
+                  <span
+                    className="font-mono-num text-[11px] font-semibold uppercase tracking-wider"
+                    style={{ color: 'var(--accent-amber)' }}
+                  >
+                    Review
                   </span>
                 ) : task.id === upNextId ? (
                   <span className="font-mono-num text-[11px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -73,7 +218,7 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                   </span>
                 ) : (
                   <span className="font-mono-num text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Upcoming
+                    {effectiveStatus === 'in_progress' ? 'In Progress' : 'Upcoming'}
                   </span>
                 )}
                 <span className="text-[var(--text-muted)]">·</span>
@@ -95,6 +240,32 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
 
             {/* Body */}
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {/* Locked Prerequisites Banner */}
+              {locked && !task.completed && incompletePrereqs.length > 0 && (
+                <div
+                  className="flex items-start gap-2.5 rounded-md p-3 text-xs"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    border: '1px dashed var(--border-subtle)',
+                  }}
+                >
+                  <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-[var(--text-primary)]">
+                      Complete prerequisites first:
+                    </p>
+                    <ul className="mt-1 space-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                      {incompletePrereqs.map((p) => (
+                        <li key={p.id} className="truncate" dir="auto">
+                          · {p.title}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              {/* Title */}
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
                   Step Title
@@ -103,9 +274,7 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                   type="text"
                   dir="auto"
                   value={task.title}
-                  onChange={(e) =>
-                    updateTask(category.id, task.id, { title: e.target.value })
-                  }
+                  onChange={(e) => updateTask(category.id, task.id, { title: e.target.value })}
                   className="w-full rounded-md px-3 py-2 text-sm font-medium text-[var(--text-primary)] focus:border-[var(--border-subtle)] focus:outline-none"
                   style={{
                     backgroundColor: 'var(--bg-input)',
@@ -114,6 +283,77 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                 />
               </div>
 
+              {/* Status & Priority Pills */}
+              <div className="space-y-3">
+                <div>
+                  <span className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                    Status
+                  </span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {STATUS_OPTIONS.map((opt) => {
+                      const active = effectiveStatus === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setTaskStatus(category.id, task.id, opt.id)}
+                          className="rounded-md py-1.5 text-[11px] font-medium transition-colors"
+                          style={{
+                            backgroundColor: active
+                              ? 'var(--bg-surface-hover)'
+                              : 'var(--bg-input)',
+                            border: active
+                              ? '1px solid var(--border-subtle)'
+                              : '1px solid var(--border-hairline)',
+                            color:
+                              active && opt.id === 'completed'
+                                ? 'var(--accent-emerald)'
+                                : active
+                                  ? 'var(--text-primary)'
+                                  : 'var(--text-muted)',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                    Priority
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {PRIORITY_OPTIONS.map((opt) => {
+                      const active = effectivePriority === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            updateTask(category.id, task.id, { priority: opt.id })
+                          }
+                          className="rounded-md py-1 text-[11px] font-medium transition-colors"
+                          style={{
+                            backgroundColor: active
+                              ? 'var(--bg-surface-hover)'
+                              : 'var(--bg-input)',
+                            border: active
+                              ? '1px solid var(--border-subtle)'
+                              : '1px solid var(--border-hairline)',
+                            color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Phase, Difficulty & Minutes */}
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
                   Phase
@@ -122,9 +362,7 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                   type="text"
                   dir="auto"
                   value={task.phase}
-                  onChange={(e) =>
-                    updateTask(category.id, task.id, { phase: e.target.value })
-                  }
+                  onChange={(e) => updateTask(category.id, task.id, { phase: e.target.value })}
                   placeholder="e.g., Phase 1: Core Language"
                   className="w-full rounded-md px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-subtle)] focus:outline-none"
                   style={{
@@ -181,17 +419,377 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                 </div>
               </div>
 
+              {/* Subtasks Checklist */}
+              <div
+                className="rounded-md p-3"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                    <ListChecks className="h-3.5 w-3.5" />
+                    Subtasks
+                  </span>
+                  <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                    {subtasksDone}/{subtasks.length}
+                  </span>
+                </div>
+
+                {subtasks.length > 0 && (
+                  <ul className="mb-2.5 space-y-1">
+                    {subtasks.map((sub) => (
+                      <li
+                        key={sub.id}
+                        className="group flex items-center gap-2 rounded px-1.5 py-1 hover:bg-[var(--bg-surface-hover)]"
+                      >
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={sub.completed}
+                          onClick={() => toggleSubtask(category.id, task.id, sub.id)}
+                          className="grid h-4 w-4 shrink-0 place-items-center rounded-[4px]"
+                          style={{
+                            backgroundColor: sub.completed
+                              ? 'var(--accent-emerald)'
+                              : 'transparent',
+                            border: sub.completed
+                              ? '1px solid var(--accent-emerald)'
+                              : '1px solid var(--border-subtle)',
+                            color: '#0A0A0A',
+                          }}
+                        >
+                          {sub.completed && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                        </button>
+                        <span
+                          dir="auto"
+                          className={`min-w-0 flex-1 truncate text-xs ${
+                            sub.completed
+                              ? 'text-[var(--text-muted)] line-through'
+                              : 'text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {sub.title}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => deleteSubtask(category.id, task.id, sub.id)}
+                          className="rounded p-0.5 text-[var(--text-muted)] opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
+                          aria-label={`Delete subtask ${sub.title}`}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    dir="auto"
+                    value={subtaskDraft}
+                    onChange={(e) => setSubtaskDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddSubtask();
+                      }
+                    }}
+                    placeholder="Add subtask (Enter)..."
+                    className="min-w-0 flex-1 rounded px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      border: '1px solid var(--border-hairline)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddSubtask}
+                    disabled={!subtaskDraft.trim()}
+                    className="rounded px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                    style={{ border: '1px solid var(--border-hairline)' }}
+                    aria-label="Add subtask"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Prerequisites Selector */}
+              <div
+                className="rounded-md p-3"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setPrereqsOpen((v) => !v)}
+                  className="flex w-full items-center justify-between text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5" />
+                    Prerequisites
+                  </span>
+                  <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                    {prerequisiteIds.length} selected · {prereqsOpen ? 'Hide' : 'Edit'}
+                  </span>
+                </button>
+
+                {prereqsOpen && (
+                  <div className="mt-2.5 max-h-36 space-y-1 overflow-y-auto pt-2" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+                    {otherTasks.length === 0 ? (
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        No other tasks in this roadmap.
+                      </p>
+                    ) : (
+                      otherTasks.map((other) => {
+                        const checked = prerequisiteIds.includes(other.id);
+                        return (
+                          <label
+                            key={other.id}
+                            className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-[var(--bg-surface-hover)]"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => togglePrereq(other.id)}
+                              className="h-3.5 w-3.5 accent-emerald-500"
+                            />
+                            <span
+                              dir="auto"
+                              className={`min-w-0 flex-1 truncate ${
+                                other.completed
+                                  ? 'text-[var(--text-muted)] line-through'
+                                  : 'text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {other.title}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Learning Resources Manager */}
+              <div
+                className="rounded-md p-3"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">
+                    Learning Resources
+                  </span>
+                  <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                    {resources.length}
+                  </span>
+                </div>
+
+                {resources.length > 0 && (
+                  <ul className="mb-3 space-y-1.5">
+                    {resources.map((res) => {
+                      const resHref = normalizeUrl(res.url);
+                      return (
+                        <li
+                          key={res.id}
+                          className="group flex items-center gap-2 rounded px-2 py-1.5"
+                          style={{
+                            backgroundColor: 'var(--bg-input)',
+                            border: '1px solid var(--border-hairline)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateResource(category.id, task.id, res.id, {
+                                completed: !res.completed,
+                              })
+                            }
+                            className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[3px]"
+                            style={{
+                              backgroundColor: res.completed
+                                ? 'var(--accent-emerald)'
+                                : 'transparent',
+                              border: res.completed
+                                ? '1px solid var(--accent-emerald)'
+                                : '1px solid var(--border-subtle)',
+                              color: '#0A0A0A',
+                            }}
+                            aria-label={`Toggle resource ${res.title} completed`}
+                          >
+                            {res.completed && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                          </button>
+
+                          <ResourceTypeIcon type={res.type} />
+
+                          <div className="min-w-0 flex-1">
+                            {resHref ? (
+                              <a
+                                href={resHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`inline-flex max-w-full items-center gap-1 truncate text-xs hover:underline ${
+                                  res.completed
+                                    ? 'text-[var(--text-muted)] line-through'
+                                    : 'text-[var(--text-primary)]'
+                                }`}
+                                dir="auto"
+                              >
+                                <span className="truncate">{res.title}</span>
+                                <ExternalLink className="h-2.5 w-2.5 shrink-0 text-[var(--text-muted)]" />
+                              </a>
+                            ) : (
+                              <span
+                                dir="auto"
+                                className={`block truncate text-xs ${
+                                  res.completed
+                                    ? 'text-[var(--text-muted)] line-through'
+                                    : 'text-[var(--text-primary)]'
+                                }`}
+                              >
+                                {res.title}
+                              </span>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateResource(category.id, task.id, res.id, {
+                                isFavorite: !res.isFavorite,
+                              })
+                            }
+                            className="rounded p-0.5 text-[var(--text-muted)] hover:text-amber-400"
+                            aria-label="Toggle favorite resource"
+                          >
+                            <Star
+                              className={`h-3 w-3 ${
+                                res.isFavorite ? 'fill-amber-400 text-amber-400' : ''
+                              }`}
+                            />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => deleteResource(category.id, task.id, res.id)}
+                            className="rounded p-0.5 text-[var(--text-muted)] opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
+                            aria-label={`Delete resource ${res.title}`}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+
+                <form onSubmit={handleAddResource} className="space-y-1.5">
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      dir="auto"
+                      value={resTitle}
+                      onChange={(e) => setResTitle(e.target.value)}
+                      placeholder="Resource title..."
+                      className="min-w-0 flex-1 rounded px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        border: '1px solid var(--border-hairline)',
+                      }}
+                    />
+                    <select
+                      value={resType}
+                      onChange={(e) => setResType(e.target.value as ResourceType)}
+                      aria-label="Resource type"
+                      className="rounded px-2 py-1 text-xs text-[var(--text-secondary)] focus:outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        border: '1px solid var(--border-hairline)',
+                      }}
+                    >
+                      {RESOURCE_TYPES.map((rt) => (
+                        <option key={rt.id} value={rt.id}>
+                          {rt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="url"
+                      value={resUrl}
+                      onChange={(e) => setResUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="min-w-0 flex-1 rounded px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        border: '1px solid var(--border-hairline)',
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={!resTitle.trim()}
+                      className="rounded px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
+                      style={{ border: '1px solid var(--border-hairline)' }}
+                    >
+                      Add
+                    </button>
+                  </div>
+                </form>
+
+                {/* Legacy v1 URL compatibility */}
+                <div className="mt-3 pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+                  <label className="mb-1 block text-[11px] text-[var(--text-muted)]">
+                    Quick Resource URL (v1)
+                  </label>
+                  <div className="flex flex-col gap-1.5">
+                    <input
+                      type="url"
+                      value={task.url}
+                      onChange={(e) =>
+                        updateTask(category.id, task.id, { url: e.target.value })
+                      }
+                      placeholder="https://developer.mozilla.org/..."
+                      className="w-full rounded px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        border: '1px solid var(--border-hairline)',
+                      }}
+                    />
+                    {validUrl && (
+                      <a
+                        href={validUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] underline underline-offset-4 hover:text-[var(--accent-emerald)]"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>Open {formatDomain(validUrl)}</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Study Notes */}
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
                   Study Notes
                 </label>
                 <textarea
                   dir="auto"
-                  rows={4}
+                  rows={3}
                   value={task.note}
-                  onChange={(e) =>
-                    updateTask(category.id, task.id, { note: e.target.value })
-                  }
+                  onChange={(e) => updateTask(category.id, task.id, { note: e.target.value })}
                   placeholder="Write takeaways, mental models, or code snippets..."
                   className="w-full rounded-md px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-subtle)] focus:outline-none"
                   style={{
@@ -199,38 +797,6 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                     border: '1px solid var(--border-hairline)',
                   }}
                 />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-                  Resource URL
-                </label>
-                <div className="flex flex-col gap-2">
-                  <input
-                    type="url"
-                    value={task.url}
-                    onChange={(e) =>
-                      updateTask(category.id, task.id, { url: e.target.value })
-                    }
-                    placeholder="https://developer.mozilla.org/..."
-                    className="w-full rounded-md px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-subtle)] focus:outline-none"
-                    style={{
-                      backgroundColor: 'var(--bg-input)',
-                      border: '1px solid var(--border-hairline)',
-                    }}
-                  />
-                  {validUrl && (
-                    <a
-                      href={validUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] underline underline-offset-4 hover:text-[var(--accent-emerald)]"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      <span>Open {formatDomain(validUrl)}</span>
-                    </a>
-                  )}
-                </div>
               </div>
 
               {/* Spaced Repetition Review Queue */}

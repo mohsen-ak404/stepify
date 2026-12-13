@@ -10,10 +10,13 @@ import {
   ListTodo,
   Menu,
   Pencil,
+  Redo2,
   Share2,
   Sparkles,
+  Undo2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
 import { AiImportModal } from '@/components/AiImportModal';
 import { AnalyticsDashboard } from '@/components/AnalyticsDashboard';
 import { CategoryModal } from '@/components/CategoryModal';
@@ -56,6 +59,11 @@ export function StepifyApp() {
   const importSharedRoadmap = useStepifyStore((s) => s.importSharedRoadmap);
   const pushToast = useStepifyStore((s) => s.pushToast);
 
+  const canUndo = useStore(useStepifyStore.temporal, (s) => s.pastStates.length > 0);
+  const canRedo = useStore(useStepifyStore.temporal, (s) => s.futureStates.length > 0);
+  const undo = useStore(useStepifyStore.temporal, (s) => s.undo);
+  const redo = useStore(useStepifyStore.temporal, (s) => s.redo);
+
   const activeCategory = categories.find((c) => c.id === activeCategoryId) || null;
   const currentView: ViewMode = activeCategory?.viewMode || globalViewMode || 'roadmap';
 
@@ -91,6 +99,35 @@ export function StepifyApp() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
+        return;
+      }
+
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === 'z') {
+        e.preventDefault();
+        const temporal = useStepifyStore.temporal.getState();
+        if (e.shiftKey) {
+          if (temporal.futureStates.length > 0) temporal.redo();
+        } else {
+          if (temporal.pastStates.length > 0) temporal.undo();
+        }
+      } else if (key === 'y' && !e.shiftKey) {
+        e.preventDefault();
+        const temporal = useStepifyStore.temporal.getState();
+        if (temporal.futureStates.length > 0) temporal.redo();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -250,6 +287,36 @@ export function StepifyApp() {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Undo / Redo Controls */}
+            <div
+              className="inline-flex items-center rounded-lg p-0.5"
+              style={{
+                backgroundColor: 'var(--bg-sidebar)',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={() => undo()}
+                className="rounded-md p-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
+                title="Undo (Ctrl+Z)"
+                aria-label="Undo"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canRedo}
+                onClick={() => redo()}
+                className="rounded-md p-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
+                title="Redo (Ctrl+Shift+Z)"
+                aria-label="Redo"
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </button>
             </div>
 
             {activeCategory && (

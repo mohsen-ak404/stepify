@@ -1,0 +1,156 @@
+import { z } from 'zod';
+
+/* ==================== ENUMS & PRIMITIVES ==================== */
+
+export const TaskStatusSchema = z.enum([
+  'locked',
+  'pending',
+  'in_progress',
+  'completed',
+  'needs_review',
+]);
+
+export const TaskPrioritySchema = z.enum(['low', 'medium', 'high']);
+
+export const DifficultySchema = z.enum(['easy', 'medium', 'hard']);
+
+export const ViewModeSchema = z.enum(['roadmap', 'list', 'analytics']);
+
+export const ReviewIntervalSchema = z.union([z.literal(3), z.literal(7)]);
+
+export const ResourceTypeSchema = z.enum([
+  'youtube',
+  'course',
+  'article',
+  'docs',
+  'book',
+  'github',
+  'exercise',
+  'website',
+  'note',
+]);
+
+export const RoadmapDomainCategorySchema = z.union([
+  z.enum([
+    'Programming',
+    'Languages',
+    'Academic',
+    'Career',
+    'Business',
+    'Personal',
+    'Fitness',
+    'Skills',
+  ]),
+  z.string().min(1),
+]);
+
+/* ==================== SUB-ENTITIES ==================== */
+
+export const SubtaskSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  completed: z.boolean().default(false),
+});
+
+export const ResourceSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  url: z.string().default(''),
+  type: ResourceTypeSchema.default('website'),
+  completed: z.boolean().default(false),
+  isFavorite: z.boolean().default(false),
+  rating: z.number().min(1).max(5).optional(),
+  notes: z.string().optional(),
+});
+
+export const SpacedRepetitionSchema = z.object({
+  interval: z.number().nonnegative().default(0),
+  repetitions: z.number().int().nonnegative().default(0),
+  easeFactor: z.number().min(1.3).default(2.5),
+  nextReviewDate: z.string().optional(),
+});
+
+/* ==================== CORE ENTITIES ==================== */
+
+export const TaskSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  phase: z.string().default(''),
+  completed: z.boolean().default(false),
+  difficulty: DifficultySchema.default('medium'),
+  estimatedMinutes: z.number().nonnegative().default(30),
+  note: z.string().default(''),
+  url: z.string().default(''),
+  completedAt: z.string().nullable().default(null),
+  reviewIntervalDays: ReviewIntervalSchema.nullable().default(null),
+  reviewDueAt: z.string().nullable().default(null),
+  createdAt: z.number().default(() => Date.now()),
+
+  // Stepify v2 fields
+  status: TaskStatusSchema.default('pending'),
+  priority: TaskPrioritySchema.default('medium'),
+  description: z.string().optional(),
+  subtasks: z.array(SubtaskSchema).default([]),
+  prerequisiteIds: z.array(z.string()).default([]),
+  resources: z.array(ResourceSchema).default([]),
+  actualMinutes: z.number().nonnegative().optional(),
+  reviewData: SpacedRepetitionSchema.optional(),
+});
+
+export const StudySessionSchema = z.object({
+  id: z.string().min(1),
+  roadmapId: z.string().min(1),
+  taskId: z.string().min(1).optional(),
+  startedAt: z.number(),
+  endedAt: z.number(),
+  durationMinutes: z.number().nonnegative(),
+  mode: z.enum(['focus', 'break']),
+});
+
+export const QuizResultSchema = z.object({
+  id: z.string().min(1),
+  roadmapId: z.string().min(1),
+  taskId: z.string().min(1),
+  score: z.number().nonnegative(),
+  totalQuestions: z.number().int().positive(),
+  completedAt: z.number(),
+});
+
+export const RoadmapSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  color: z.string().default('#6366F1'),
+  viewMode: ViewModeSchema.optional(),
+  collapsedPhases: z.array(z.string()).default([]),
+  tasks: z.array(TaskSchema).default([]),
+  createdAt: z.number().default(() => Date.now()),
+
+  // Stepify v2 fields
+  description: z.string().optional(),
+  category: RoadmapDomainCategorySchema.optional(),
+  updatedAt: z.number().optional(),
+});
+
+/* ==================== IMPORT VALIDATION ==================== */
+
+export type ValidatedRoadmap = z.infer<typeof RoadmapSchema>;
+
+export interface RoadmapImportValidation {
+  success: boolean;
+  data?: ValidatedRoadmap;
+  errors?: string[];
+}
+
+export function validateRoadmapImport(data: unknown): RoadmapImportValidation {
+  const result = RoadmapSchema.safeParse(data);
+  if (result.success) {
+    return { success: true, data: result.data };
+  }
+
+  const errors = result.error.issues.map((issue) => {
+    const path = issue.path.length > 0 ? issue.path.join('.') : 'root';
+    return `${path}: ${issue.message}`;
+  });
+
+  return { success: false, errors };
+}
