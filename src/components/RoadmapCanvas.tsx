@@ -14,9 +14,12 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import {
+  Bookmark,
   Check,
   ChevronDown,
   Crosshair,
+  ListChecks,
+  Lock,
   Map as MapIcon,
   Maximize2,
   Play,
@@ -137,27 +140,38 @@ const PhaseNode = memo(function PhaseNode({ data }: NodeProps) {
 
 const TaskNode = memo(function TaskNode({ data }: NodeProps) {
   const nodeData = data as TaskNodeData;
-  const { task, stepNumber, isUpNext } = nodeData;
+  const { task, stepNumber, isUpNext, isLocked: layoutLocked } = nodeData;
 
   const activeCategoryId = useStepifyStore((s) => s.activeCategoryId);
   const selectedNodeId = useStepifyStore((s) => s.selectedNodeId);
   const toggleTask = useStepifyStore((s) => s.toggleTask);
   const setSelectedNodeId = useStepifyStore((s) => s.setSelectedNodeId);
   const startFocusForTask = useStepifyStore((s) => s.startFocusForTask);
+  const isTaskLocked = useStepifyStore((s) => s.isTaskLocked);
+  const pushToast = useStepifyStore((s) => s.pushToast);
 
   const isSelected = selectedNodeId === task.id;
+  const isLocked = activeCategoryId ? isTaskLocked(activeCategoryId, task.id) : layoutLocked;
+  const effectiveStatus = task.status || (task.completed ? 'completed' : 'pending');
+  const subtasks = task.subtasks || [];
+  const subtasksDone = subtasks.filter((s) => s.completed).length;
+  const resourcesCount = task.resources?.length || 0;
 
   return (
     <div
       onClick={() => setSelectedNodeId(task.id)}
-      className="group relative w-[290px] cursor-pointer rounded-lg p-3.5 transition-colors hover:bg-[var(--bg-surface-hover)]"
+      className={`group relative w-[290px] cursor-pointer rounded-lg p-3.5 transition-colors hover:bg-[var(--bg-surface-hover)] ${
+        isLocked && !task.completed ? 'opacity-70' : ''
+      }`}
       style={{
         backgroundColor: task.completed ? 'var(--bg-sidebar)' : 'var(--bg-surface)',
-        border: isUpNext
+        border: isUpNext && !isLocked
           ? '1.5px solid var(--text-primary)'
           : isSelected
             ? '1.5px solid var(--border-subtle)'
-            : '1px solid var(--border-hairline)',
+            : isLocked && !task.completed
+              ? '1px dashed var(--border-subtle)'
+              : '1px solid var(--border-hairline)',
       }}
     >
       {/* Top & Bottom Handles */}
@@ -205,7 +219,13 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps) {
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            if (activeCategoryId) toggleTask(activeCategoryId, task.id);
+            if (!activeCategoryId) return;
+            if (isLocked && !task.completed) {
+              pushToast({ message: 'Complete prerequisites first', type: 'info' });
+              setSelectedNodeId(task.id);
+              return;
+            }
+            toggleTask(activeCategoryId, task.id);
           }}
           className="mt-0.5 grid h-4.5 w-4.5 shrink-0 place-items-center rounded-[5px] transition-colors"
           style={{
@@ -215,10 +235,18 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps) {
               : '1px solid var(--border-subtle)',
             color: task.completed ? '#0A0A0A' : 'var(--text-muted)',
           }}
-          aria-label={task.completed ? 'Mark incomplete' : 'Mark complete'}
+          aria-label={
+            isLocked && !task.completed
+              ? 'Task locked by prerequisites'
+              : task.completed
+                ? 'Mark incomplete'
+                : 'Mark complete'
+          }
         >
           {task.completed ? (
             <Check className="h-3 w-3 stroke-[3]" />
+          ) : isLocked ? (
+            <Lock className="h-2.5 w-2.5" />
           ) : (
             <span className="font-mono-num text-[9px] font-medium">{stepNumber}</span>
           )}
@@ -236,17 +264,50 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps) {
             >
               {task.title}
             </p>
-            {isUpNext && (
+            {!task.completed && effectiveStatus === 'needs_review' ? (
+              <span
+                className="font-mono-num shrink-0 text-[10px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--accent-amber)' }}
+              >
+                REVIEW
+              </span>
+            ) : !task.completed && effectiveStatus === 'in_progress' ? (
+              <span className="font-mono-num shrink-0 text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
+                ACTIVE
+              </span>
+            ) : isUpNext && !isLocked ? (
               <span className="font-mono-num shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                 NEXT
               </span>
-            )}
+            ) : null}
           </div>
 
           <div className="mt-2.5 flex items-center justify-between gap-2">
-            <span className="font-mono-num text-xs text-[var(--text-muted)]">
-              {DIFF_LABEL[task.difficulty]} · {task.estimatedMinutes}m
-            </span>
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono-num text-xs text-[var(--text-muted)]">
+                {DIFF_LABEL[task.difficulty]} · {task.estimatedMinutes}m
+              </span>
+
+              {subtasks.length > 0 && (
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]"
+                  title={`${subtasksDone} of ${subtasks.length} subtasks done`}
+                >
+                  <ListChecks className="h-3 w-3" />
+                  {subtasksDone}/{subtasks.length}
+                </span>
+              )}
+
+              {resourcesCount > 0 && (
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]"
+                  title={`${resourcesCount} resource(s)`}
+                >
+                  <Bookmark className="h-3 w-3" />
+                  {resourcesCount}
+                </span>
+              )}
+            </div>
 
             <button
               type="button"

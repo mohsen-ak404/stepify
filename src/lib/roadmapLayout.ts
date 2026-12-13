@@ -18,6 +18,7 @@ export interface TaskNodeData extends Record<string, unknown> {
   task: TaskItem;
   stepNumber: number;
   isUpNext: boolean;
+  isLocked: boolean;
   accentColor: string;
 }
 
@@ -78,7 +79,18 @@ export function buildRoadmapGraph(
   phaseAnchors: PhaseAnchor[];
   upNextPosition: { x: number; y: number } | null;
 } {
-  const upNextTask = allTasks.find((t) => !t.completed);
+  const taskMap = new Map(allTasks.map((t) => [t.id, t]));
+  const isNodeLocked = (task: TaskItem): boolean => {
+    if (!task.prerequisiteIds || task.prerequisiteIds.length === 0) return false;
+    return task.prerequisiteIds.some((pid) => {
+      const prereq = taskMap.get(pid);
+      return Boolean(prereq && !prereq.completed && prereq.status !== 'completed');
+    });
+  };
+
+  const upNextTask =
+    allTasks.find((t) => !t.completed && t.status !== 'completed' && !isNodeLocked(t)) ||
+    allTasks.find((t) => !t.completed && t.status !== 'completed');
   const upNextId = upNextTask ? upNextTask.id : null;
   const hasAnyPhase = allTasks.some((t) => Boolean(t.phase && t.phase.trim()));
 
@@ -182,6 +194,7 @@ export function buildRoadmapGraph(
       const nodeX = col * ROADMAP_COL_STEP;
       const nodeY = tasksStartY + row * ROW_GAP;
       const isUpNext = task.id === upNextId;
+      const isLocked = isNodeLocked(task);
 
       if (isUpNext) {
         upNextPosition = { x: nodeX, y: nodeY };
@@ -195,6 +208,7 @@ export function buildRoadmapGraph(
           task,
           stepNumber: stepCounter,
           isUpNext,
+          isLocked,
           accentColor,
         },
       });
