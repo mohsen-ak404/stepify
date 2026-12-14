@@ -260,15 +260,15 @@ export function WorkbookPracticeView({
     <div className="space-y-4">
       {/* Top Toolbar: Section Filters + Score / Actions */}
       <div
-        className="flex flex-col gap-3 rounded-lg p-4"
+        className="flex flex-col gap-3 rounded-lg p-3.5 sm:p-4"
         style={{
           backgroundColor: 'var(--bg-surface)',
           border: '1px solid var(--border-hairline)',
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h3 className="text-xs font-semibold text-[var(--text-primary)]" dir="auto">
               Interactive Workbook Drills · {chapterTitle}
             </h3>
             <p className="font-mono-num mt-0.5 text-[11px] text-[var(--text-muted)]">
@@ -279,12 +279,12 @@ export function WorkbookPracticeView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             {stats.checked > 0 && (
               <button
                 type="button"
                 onClick={handleReset}
-                className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:flex-initial"
                 style={{ border: '1px solid var(--border-hairline)' }}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -295,7 +295,7 @@ export function WorkbookPracticeView({
             <button
               type="button"
               onClick={handleCheckAll}
-              className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold"
+              className="btn-primary inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold sm:flex-initial"
             >
               <BookCheck className="h-3.5 w-3.5" />
               <span>
@@ -305,13 +305,13 @@ export function WorkbookPracticeView({
           </div>
         </div>
 
-        {/* Section Filter Pills */}
+        {/* Section Filter Pills — Horizontally Scrollable on Mobile */}
         {availableSections.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto pt-1 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
             <button
               type="button"
               onClick={() => setSectionFilter('All')}
-              className="rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors"
+              className="min-h-[36px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors"
               style={{
                 backgroundColor:
                   sectionFilter === 'All' ? 'var(--bg-surface-hover)' : 'transparent',
@@ -333,7 +333,7 @@ export function WorkbookPracticeView({
                   key={section}
                   type="button"
                   onClick={() => setSectionFilter(section)}
-                  className="rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors"
+                  className="min-h-[36px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors"
                   style={{
                     backgroundColor: active ? 'var(--bg-surface-hover)' : 'transparent',
                     border: active
@@ -382,7 +382,7 @@ export function WorkbookPracticeView({
                       type: 'success',
                     });
                   }}
-                  className="inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium text-[var(--accent-emerald)] transition-colors hover:bg-[var(--bg-surface-hover)]"
+                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-1 rounded px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-emerald)] transition-colors hover:bg-[var(--bg-surface-hover)] sm:w-auto sm:py-1"
                   style={{ border: '1px solid var(--accent-emerald)' }}
                 >
                   <Check className="h-3 w-3" />
@@ -398,7 +398,7 @@ export function WorkbookPracticeView({
                       type: 'info',
                     });
                   }}
-                  className="inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-1 rounded px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:w-auto sm:py-1"
                   style={{ border: '1px solid var(--border-hairline)' }}
                 >
                   <Sparkles className="h-3 w-3" />
@@ -423,7 +423,7 @@ export function WorkbookPracticeView({
           return (
             <div
               key={ex.id}
-              className="space-y-3 rounded-lg p-4 transition-colors"
+              className="space-y-3 rounded-lg p-3.5 transition-colors sm:p-4"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 border: isChecked
@@ -476,7 +476,7 @@ export function WorkbookPracticeView({
                       onClick={() =>
                         setHintsShown((prev) => ({ ...prev, [ex.id]: !prev[ex.id] }))
                       }
-                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded px-2.5 py-1 text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
                       style={{ border: '1px solid var(--border-hairline)' }}
                     >
                       <Lightbulb className="h-3 w-3" />
@@ -549,7 +549,7 @@ export function WorkbookPracticeView({
                             });
                           }
                         }}
-                        className="flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--bg-surface-hover)]"
+                        className="flex min-h-[44px] items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-xs transition-colors hover:bg-[var(--bg-surface-hover)]"
                         style={{
                           backgroundColor: bgStyle,
                           border: borderStyle,
@@ -601,7 +601,7 @@ export function WorkbookPracticeView({
                     }}
                     placeholder="Type your answer..."
                     dir="auto"
-                    className="font-mono-num min-w-0 flex-1 rounded-md px-3 py-2 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                    className="font-mono-num min-h-[44px] min-w-0 flex-1 rounded-md px-3 py-2 text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] sm:min-h-[38px] sm:text-xs"
                     style={{
                       backgroundColor: 'var(--bg-input)',
                       border: '1px solid var(--border-hairline)',
@@ -612,7 +612,7 @@ export function WorkbookPracticeView({
                     type="button"
                     disabled={!value.trim()}
                     onClick={() => handleCheckSingle(ex)}
-                    className="rounded-md px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
+                    className="min-h-[44px] w-full rounded-md px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-hover)] disabled:opacity-40 sm:min-h-[38px] sm:w-auto"
                     style={{
                       backgroundColor: 'var(--bg-canvas)',
                       border: '1px solid var(--border-hairline)',

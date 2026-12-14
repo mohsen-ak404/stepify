@@ -5,7 +5,6 @@ import {
   CalendarDays,
   CheckSquare,
   Compass,
-  Download,
   Flame,
   Home,
   KeyRound,
@@ -14,16 +13,15 @@ import {
   RotateCcw,
   Search,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AiSettingsModal } from '@/components/AiSettingsModal';
 import { ImportExportModal } from '@/components/ImportExportModal';
 import { ReviewSessionModal } from '@/components/ReviewSessionModal';
 import { AI_CONFIG_CHANGE_EVENT, hasAiKey } from '@/lib/aiConfig';
 import { getDueReviewItems } from '@/lib/sm2';
-import { calculateStreak, getTodayISO } from '@/lib/utils';
+import { calculateStreak } from '@/lib/utils';
 import { useStepifyStore } from '@/store/useStepifyStore';
 import type { RoadmapCategory, ThemeMode } from '@/types/stepify';
 
@@ -50,7 +48,6 @@ export function Sidebar({
   onOpenNewCategory,
   onOpenEditCategory,
 }: SidebarProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [importExportOpen, setImportExportOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
@@ -63,9 +60,21 @@ export function Sidebar({
     return () => window.removeEventListener(AI_CONFIG_CHANGE_EVENT, syncKey);
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseMobile();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onCloseMobile]);
+
   const categories = useStepifyStore((s) => s.categories);
   const activeCategoryId = useStepifyStore((s) => s.activeCategoryId);
   const isPlannerView = useStepifyStore((s) => s.isPlannerView);
+  const sidebarCollapsed = useStepifyStore((s) => Boolean(s.sidebarCollapsed));
   const theme = useStepifyStore((s) => s.theme);
   const activityLog = useStepifyStore((s) => s.activityLog);
   const viewMode = useStepifyStore((s) => s.viewMode);
@@ -77,79 +86,32 @@ export function Sidebar({
   const setTheme = useStepifyStore((s) => s.setTheme);
   const markReviewed = useStepifyStore((s) => s.markReviewed);
   const setSelectedNodeId = useStepifyStore((s) => s.setSelectedNodeId);
-  const replaceAllData = useStepifyStore((s) => s.replaceAllData);
   const pushToast = useStepifyStore((s) => s.pushToast);
 
   const streak = calculateStreak(activityLog);
   const dueReviews = getDueReviewItems(categories);
 
-  const handleExportJson = () => {
-    const state = useStepifyStore.getState();
-    const payload = {
-      app: 'Stepify',
-      schemaVersion: 3,
-      exportedAt: new Date().toISOString(),
-      data: {
-        categories: state.categories,
-        activeCategoryId: state.activeCategoryId,
-        viewMode: state.viewMode,
-        theme: state.theme,
-        activityLog: state.activityLog,
-        dailyGoalMinutes: state.dailyGoalMinutes,
-        plannedTasksByDate: state.plannedTasksByDate,
-      },
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `stepify-backup-${getTodayISO()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    pushToast({ message: 'Backup exported', type: 'success' });
-  };
-
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const parsed = JSON.parse(await file.text());
-      const candidate = parsed?.data ? parsed.data : parsed;
-      if (!candidate || !Array.isArray(candidate.categories)) {
-        throw new Error('Invalid Stepify JSON backup.');
-      }
-      replaceAllData(candidate);
-      pushToast({
-        message: `Imported ${candidate.categories.length} roadmap(s)`,
-        type: 'success',
-      });
-    } catch (err) {
-      pushToast({
-        message: err instanceof Error ? err.message : 'Failed to import JSON',
-        type: 'error',
-      });
-    }
-  };
-
   return (
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/60 md:hidden"
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[1px] lg:hidden"
           onClick={onCloseMobile}
           aria-hidden="true"
         />
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[256px] shrink-0 flex-col transition-transform duration-200 md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[264px] shrink-0 flex-col border-r transition-transform duration-200 lg:static lg:translate-x-0 lg:transition-[width,opacity] lg:duration-200 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
+        } ${
+          sidebarCollapsed
+            ? 'lg:invisible lg:w-0 lg:overflow-hidden lg:border-r-0 lg:opacity-0 lg:pointer-events-none'
+            : 'lg:w-[256px]'
         }`}
         style={{
           backgroundColor: 'var(--bg-sidebar)',
-          borderRight: '1px solid var(--border-hairline)',
+          borderColor: 'var(--border-hairline)',
         }}
         aria-label="Roadmaps Sidebar"
       >
@@ -179,7 +141,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onCloseMobile}
-              className="rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] md:hidden"
+              className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] lg:hidden"
               aria-label="Close menu"
             >
               <X className="h-4 w-4" />
@@ -191,8 +153,11 @@ export function Sidebar({
         <div className="px-3 pt-3 pb-1">
           <button
             type="button"
-            onClick={onOpenCmdPalette}
-            className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs transition-colors hover:border-[var(--border-subtle)]"
+            onClick={() => {
+              onOpenCmdPalette();
+              onCloseMobile();
+            }}
+            className="flex min-h-[36px] w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs transition-colors hover:border-[var(--border-subtle)]"
             style={{
               backgroundColor: 'var(--bg-input)',
               border: '1px solid var(--border-hairline)',
@@ -343,6 +308,7 @@ export function Sidebar({
                       onClick={(e) => {
                         e.stopPropagation();
                         onOpenEditCategory(cat);
+                        onCloseMobile();
                       }}
                       className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       aria-label={`Rename ${cat.name}`}
@@ -430,7 +396,7 @@ export function Sidebar({
 
         {/* Theme Switcher, AI Settings & Backup Footer */}
         <div
-          className="space-y-2.5 p-3"
+          className="space-y-2 p-3"
           style={{ borderTop: '1px solid var(--border-hairline)' }}
         >
           <button
@@ -439,7 +405,7 @@ export function Sidebar({
               setImportExportOpen(true);
               onCloseMobile();
             }}
-            className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-subtle)]"
+            className="flex min-h-[38px] w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-subtle)]"
             style={{
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
@@ -451,7 +417,7 @@ export function Sidebar({
               <span>Import / Export</span>
             </span>
             <span className="font-mono-num text-[10px] text-[var(--text-muted)]">
-              MD · CSV · PDF
+              JSON · MD · CSV · PDF
             </span>
           </button>
 
@@ -461,7 +427,7 @@ export function Sidebar({
               setAiSettingsOpen(true);
               onCloseMobile();
             }}
-            className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-subtle)]"
+            className="flex min-h-[38px] w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-subtle)]"
             style={{
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
@@ -499,7 +465,7 @@ export function Sidebar({
                   key={opt.id}
                   type="button"
                   onClick={() => setTheme(opt.id)}
-                  className="rounded-[5px] py-1 text-[11px] font-medium transition-colors"
+                  className="min-h-[32px] rounded-[5px] py-1 text-[11px] font-medium transition-colors"
                   style={{
                     backgroundColor: active ? 'var(--bg-surface-hover)' : 'transparent',
                     color: active ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -509,47 +475,6 @@ export function Sidebar({
                 </button>
               );
             })}
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={handleExportJson}
-              className="flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-subtle)]"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-hairline)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Export</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (fileInputRef.current) {
-                  fileInputRef.current.value = '';
-                  fileInputRef.current.click();
-                }
-              }}
-              className="flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-subtle)]"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-hairline)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <Upload className="h-3.5 w-3.5" />
-              <span>Import</span>
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              onChange={handleImportFile}
-              className="hidden"
-            />
           </div>
         </div>
       </aside>

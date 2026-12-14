@@ -325,7 +325,7 @@ export function InteractiveReaderView({
     <div className="space-y-4">
       {/* Grammar Summary (Preserved cleanly above Reading / Practice Studio) */}
       <section
-        className="rounded-lg p-5"
+        className="rounded-lg p-4 sm:p-5"
         style={{
           backgroundColor: 'var(--bg-surface)',
           border: '1px solid var(--border-hairline)',
@@ -347,49 +347,51 @@ export function InteractiveReaderView({
 
       {/* Interactive Reader, Listening Cloze & Active Production Section */}
       <section
-        className="space-y-4 rounded-lg p-5"
+        className="space-y-4 rounded-lg p-4 sm:p-5"
         style={{
           backgroundColor: 'var(--bg-surface)',
           border: '1px solid var(--border-hairline)',
         }}
       >
-        {/* 3 Sub-Mode Pills */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            className="inline-flex flex-wrap rounded-md p-0.5"
-            style={{
-              backgroundColor: 'var(--bg-input)',
-              border: '1px solid var(--border-hairline)',
-            }}
-            role="tablist"
-            aria-label="Reading and Production Modes"
-          >
-            {(
-              [
-                { id: 'read', label: 'Interactive Read', Icon: BookOpen },
-                { id: 'cloze', label: 'Listening Cloze', Icon: Headphones },
-                { id: 'coach', label: 'Write & Coach', Icon: PenLine },
-              ] as const
-            ).map(({ id, label, Icon }) => {
-              const active = subMode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setSubMode(id)}
-                  className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors"
-                  style={{
-                    backgroundColor: active ? 'var(--bg-surface-hover)' : 'transparent',
-                    color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-                  }}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
+        {/* 3 Sub-Mode Pills — Scrollable cleanly on Mobile */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+          <div className="flex items-center overflow-x-auto pb-0.5 sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+            <div
+              className="inline-flex shrink-0 rounded-md p-0.5"
+              style={{
+                backgroundColor: 'var(--bg-input)',
+                border: '1px solid var(--border-hairline)',
+              }}
+              role="tablist"
+              aria-label="Reading and Production Modes"
+            >
+              {(
+                [
+                  { id: 'read', label: 'Interactive Read', Icon: BookOpen },
+                  { id: 'cloze', label: 'Listening Cloze', Icon: Headphones },
+                  { id: 'coach', label: 'Write & Coach', Icon: PenLine },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = subMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setSubMode(id)}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium transition-colors"
+                    style={{
+                      backgroundColor: active ? 'var(--bg-surface-hover)' : 'transparent',
+                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {passage && subMode !== 'coach' && (
@@ -398,7 +400,7 @@ export function InteractiveReaderView({
                 type="button"
                 disabled={!speechSupported}
                 onClick={() => handleSpeak(passage, 1)}
-                className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+                className="btn-primary inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
               >
                 <Volume2 className="h-3.5 w-3.5" />
                 <span>Listen (1x)</span>
@@ -407,7 +409,7 @@ export function InteractiveReaderView({
                 type="button"
                 disabled={!speechSupported}
                 onClick={() => handleSpeak(passage, 0.75)}
-                className="rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                className="min-h-[38px] rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
                 style={{ border: '1px solid var(--border-hairline)' }}
               >
                 0.75x
@@ -415,7 +417,7 @@ export function InteractiveReaderView({
               <button
                 type="button"
                 onClick={stopSpeech}
-                className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                className="grid min-h-[38px] min-w-[38px] place-items-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
                 style={{ border: '1px solid var(--border-hairline)' }}
                 title="Stop playback"
                 aria-label="Stop audio playback"
@@ -602,12 +604,12 @@ export function InteractiveReaderView({
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                           <button
                             type="button"
                             disabled={isDefining}
                             onClick={() => void handleDefineWithAi()}
-                            className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-45"
+                            className="btn-primary inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-45 sm:w-auto"
                           >
                             {isDefining ? (
                               <>
@@ -626,7 +628,7 @@ export function InteractiveReaderView({
                             <button
                               type="button"
                               onClick={onOpenAiSettings}
-                              className="inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1 rounded px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:w-auto"
                               style={{ border: '1px solid var(--border-hairline)' }}
                             >
                               <KeyRound className="h-3 w-3" />
@@ -636,13 +638,13 @@ export function InteractiveReaderView({
                         </div>
 
                         {/* Quick Manual Fallback Add */}
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
                           {targetLang === 'de' && (
                             <select
                               value={manualArticle}
                               onChange={(e) => setManualArticle(e.target.value as VocabArticle)}
                               aria-label="German article"
-                              className="rounded px-2 py-1 text-xs text-[var(--text-primary)] outline-none"
+                              className="min-h-[40px] rounded px-2 py-1 text-xs text-[var(--text-primary)] outline-none"
                               style={{
                                 backgroundColor: 'var(--bg-surface)',
                                 border: '1px solid var(--border-hairline)',
@@ -660,7 +662,7 @@ export function InteractiveReaderView({
                             onChange={(e) => setManualMeaning(e.target.value)}
                             placeholder="Or type quick meaning manually..."
                             dir="auto"
-                            className="min-w-[180px] flex-1 rounded px-2.5 py-1 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                            className="min-h-[40px] min-w-0 w-full flex-1 rounded px-2.5 py-1 text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] sm:min-w-[180px] sm:text-xs"
                             style={{
                               backgroundColor: 'var(--bg-surface)',
                               border: '1px solid var(--border-hairline)',
@@ -670,7 +672,7 @@ export function InteractiveReaderView({
                             <button
                               type="button"
                               onClick={handleAddLookupWordToVocabAndSm2}
-                              className="inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+                              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1 rounded px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] sm:w-auto"
                               style={{ border: '1px solid var(--border-subtle)' }}
                             >
                               <Plus className="h-3 w-3" />
@@ -768,14 +770,14 @@ export function InteractiveReaderView({
                     </span>
                   )}
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex w-full items-center gap-2 sm:w-auto">
                     <button
                       type="button"
                       onClick={() => {
                         setClozeInputs({});
                         setClozeEvaluation(null);
                       }}
-                      className="rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                      className="min-h-[40px] flex-1 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:flex-initial"
                       style={{ border: '1px solid var(--border-hairline)' }}
                     >
                       Reset
@@ -784,7 +786,7 @@ export function InteractiveReaderView({
                       <button
                         type="button"
                         onClick={handleCheckCloze}
-                        className="btn-primary rounded-md px-3.5 py-1.5 text-xs font-semibold"
+                        className="btn-primary min-h-[40px] flex-1 rounded-md px-3.5 py-1.5 text-xs font-semibold sm:flex-initial"
                       >
                         Check Answers
                       </button>
@@ -904,19 +906,19 @@ export function InteractiveReaderView({
                   ? 'Write a short summary in your own words...'
                   : 'Write 1–3 sentences using the target words...'
               }
-              className="w-full rounded-md p-3 text-xs leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              className="w-full rounded-md p-3 text-base leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] sm:text-xs"
               style={{
                 backgroundColor: 'var(--bg-input)',
                 border: '1px solid var(--border-hairline)',
               }}
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               {!aiConfigured && onOpenAiSettings ? (
                 <button
                   type="button"
                   onClick={onOpenAiSettings}
-                  className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  className="inline-flex min-h-[36px] items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
                   <KeyRound className="h-3 w-3" />
                   <span>Configure BYOK AI key to evaluate</span>
@@ -931,7 +933,7 @@ export function InteractiveReaderView({
                 type="button"
                 disabled={!learnerText.trim() || isEvaluating}
                 onClick={() => void handleCheckProduction()}
-                className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40"
+                className="btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold disabled:opacity-40 sm:min-h-[38px] sm:w-auto sm:py-1.5"
               >
                 {isEvaluating ? (
                   <>
