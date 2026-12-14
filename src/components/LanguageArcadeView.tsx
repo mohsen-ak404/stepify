@@ -603,7 +603,7 @@ export function LanguageArcadeView({
               Word Pool Scope
             </span>
             <div
-              className="inline-flex flex-wrap rounded-md p-0.5"
+              className="grid w-full grid-cols-3 gap-0.5 rounded-md p-0.5 sm:inline-flex sm:w-auto"
               style={{
                 backgroundColor: 'var(--bg-input)',
                 border: '1px solid var(--border-hairline)',
@@ -614,7 +614,7 @@ export function LanguageArcadeView({
               {(
                 [
                   { id: 'chapter', label: `Chapter (${chapterPool.length})` },
-                  { id: 'book', label: `Whole Book (${bookPool.length})` },
+                  { id: 'book', label: `Book (${bookPool.length})` },
                   { id: 'mistakes', label: `Mistakes (${mistakePool.length})` },
                 ] as const
               ).map((opt) => {
@@ -624,7 +624,7 @@ export function LanguageArcadeView({
                     key={opt.id}
                     type="button"
                     onClick={() => setScope(opt.id)}
-                    className="font-mono-num rounded px-2.5 py-1 text-[11px] font-medium transition-colors"
+                    className="font-mono-num min-h-[38px] rounded px-2 py-1.5 text-[11px] font-medium transition-colors sm:px-2.5"
                     style={{
                       backgroundColor: active ? 'var(--bg-surface-hover)' : 'transparent',
                       color: active ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -641,7 +641,7 @@ export function LanguageArcadeView({
             type="button"
             disabled={activePool.length === 0}
             onClick={() => startRound()}
-            className="btn-primary inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-semibold disabled:opacity-40"
+            className="btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-semibold disabled:opacity-40 sm:w-auto"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
             <span>Start Round ({Math.min(8, activePool.length)} words)</span>
@@ -667,7 +667,7 @@ export function LanguageArcadeView({
 
     return (
       <div
-        className="mx-auto max-w-2xl space-y-5 rounded-lg p-6"
+        className="mx-auto max-w-2xl space-y-5 rounded-lg p-4 sm:p-6"
         style={{
           backgroundColor: 'var(--bg-surface)',
           border: '1px solid var(--border-subtle)',
@@ -694,7 +694,7 @@ export function LanguageArcadeView({
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
           {[
             { label: 'Final Score', value: String(score) },
             { label: 'Accuracy', value: `${accuracy}%` },
@@ -702,14 +702,16 @@ export function LanguageArcadeView({
           ].map((stat) => (
             <div
               key={stat.label}
-              className="rounded-md p-3"
+              className="rounded-md p-2.5 sm:p-3"
               style={{
                 backgroundColor: 'var(--bg-input)',
                 border: '1px solid var(--border-hairline)',
               }}
             >
-              <span className="text-[11px] text-[var(--text-muted)]">{stat.label}</span>
-              <p className="font-mono-num mt-1 text-base font-semibold text-[var(--text-primary)]">
+              <span className="block truncate text-[10px] text-[var(--text-muted)] sm:text-[11px]">
+                {stat.label}
+              </span>
+              <p className="font-mono-num mt-1 truncate text-sm font-semibold text-[var(--text-primary)] sm:text-base">
                 {stat.value}
               </p>
             </div>
@@ -752,22 +754,22 @@ export function LanguageArcadeView({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
           <button
             type="button"
             onClick={() => setPhase('setup')}
-            className="rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+            className="min-h-[44px] w-full rounded-md px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:w-auto sm:py-1.5"
             style={{ border: '1px solid var(--border-hairline)' }}
           >
             Change Mode
           </button>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             {bookUnresolvedMistakes.length > 0 && (
               <button
                 type="button"
                 onClick={() => startRound('mistakes')}
-                className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] sm:w-auto sm:py-1.5"
                 style={{ border: '1px solid var(--border-subtle)' }}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -777,7 +779,7 @@ export function LanguageArcadeView({
             <button
               type="button"
               onClick={() => startRound()}
-              className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold"
+              className="btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold sm:w-auto sm:py-1.5"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
               <span>Play Again</span>
@@ -798,15 +800,15 @@ export function LanguageArcadeView({
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      {/* Arena HUD */}
+      {/* Arena HUD — Single Calm Line */}
       <div
-        className="flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-2.5"
+        className="flex flex-nowrap items-center justify-between gap-2 rounded-lg px-3 py-2 sm:px-4 sm:py-2.5"
         style={{
           backgroundColor: 'var(--bg-surface)',
           border: '1px solid var(--border-hairline)',
         }}
       >
-        <div className="flex items-center gap-1.5" aria-label={`${hearts} hearts remaining`}>
+        <div className="flex shrink-0 items-center gap-1.5" aria-label={`${hearts} hearts remaining`}>
           {[0, 1, 2].map((idx) => (
             <Heart
               key={idx}
@@ -819,7 +821,7 @@ export function LanguageArcadeView({
           ))}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <span className="font-mono-num text-xs text-[var(--text-muted)]">
             {currentIdx + 1}/{questions.length}
           </span>
@@ -840,7 +842,7 @@ export function LanguageArcadeView({
               stopSpeech();
               setPhase('setup');
             }}
-            className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+            className="grid min-h-[36px] min-w-[36px] place-items-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
             title="Exit round"
             aria-label="Exit round"
           >
@@ -851,7 +853,7 @@ export function LanguageArcadeView({
 
       {/* Main Arena Card */}
       <div
-        className="space-y-5 rounded-lg p-6 transition-colors"
+        className="space-y-4 rounded-lg p-4 transition-colors sm:space-y-5 sm:p-6"
         style={{
           backgroundColor: 'var(--bg-surface)',
           border: feedback
@@ -907,7 +909,7 @@ export function LanguageArcadeView({
               )}
             </div>
 
-            <p className="font-mono-num text-lg font-semibold tracking-[0.2em] text-[var(--text-primary)]">
+            <p className="font-mono-num break-words text-base font-semibold tracking-[0.12em] text-[var(--text-primary)] sm:text-lg sm:tracking-[0.2em]">
               {letterSlotsDisplay}
             </p>
 
@@ -937,7 +939,7 @@ export function LanguageArcadeView({
                 }
                 dir="auto"
                 autoComplete="off"
-                className="w-full rounded-md px-3.5 py-2.5 text-center text-sm font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] disabled:opacity-60"
+                className="min-h-[44px] w-full rounded-md px-3.5 py-2.5 text-center text-base font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] disabled:opacity-60 sm:text-sm"
                 style={{
                   backgroundColor: 'var(--bg-input)',
                   border: '1px solid var(--border-hairline)',
@@ -945,11 +947,11 @@ export function LanguageArcadeView({
               />
 
               {feedback === null && (
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <button
                     type="button"
                     onClick={triggerHint}
-                    className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:w-auto sm:py-1.5"
                     style={{ border: '1px solid var(--border-hairline)' }}
                   >
                     <HelpCircle className="h-3.5 w-3.5" />
@@ -959,7 +961,7 @@ export function LanguageArcadeView({
                   <button
                     type="submit"
                     disabled={!typedInput.trim()}
-                    className="btn-primary rounded-md px-4 py-1.5 text-xs font-semibold disabled:opacity-40"
+                    className="btn-primary min-h-[44px] w-full rounded-md px-4 py-2 text-xs font-semibold disabled:opacity-40 sm:w-auto sm:py-1.5"
                   >
                     Check Answer (Enter)
                   </button>
@@ -981,14 +983,14 @@ export function LanguageArcadeView({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-2 py-3">
+            <div className="grid grid-cols-2 gap-2 py-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:py-3">
               <button
                 type="button"
                 disabled={!speechSupported}
                 onClick={() => speakText(currentQuestion.spokenText, targetLang, 1)}
-                className="btn-primary inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-semibold disabled:opacity-40"
+                className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold disabled:opacity-40 sm:px-4"
               >
-                <Volume2 className="h-4 w-4" />
+                <Volume2 className="h-4 w-4 shrink-0" />
                 <span>Play 1x (R)</span>
               </button>
 
@@ -996,14 +998,14 @@ export function LanguageArcadeView({
                 type="button"
                 disabled={!speechSupported}
                 onClick={() => speakText(currentQuestion.spokenText, targetLang, 0.75)}
-                className="inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-40 sm:px-3.5"
                 style={{
                   backgroundColor: 'var(--bg-input)',
                   border: '1px solid var(--border-hairline)',
                 }}
               >
-                <Volume2 className="h-3.5 w-3.5" />
-                <span>Slow Replay 0.75x</span>
+                <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                <span>Slow 0.75x</span>
               </button>
             </div>
 
@@ -1023,7 +1025,7 @@ export function LanguageArcadeView({
                 placeholder="Type what you hear..."
                 dir="auto"
                 autoComplete="off"
-                className="w-full rounded-md px-3.5 py-2.5 text-center text-sm font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] disabled:opacity-60"
+                className="min-h-[44px] w-full rounded-md px-3.5 py-2.5 text-center text-base font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] disabled:opacity-60 sm:text-sm"
                 style={{
                   backgroundColor: 'var(--bg-input)',
                   border: '1px solid var(--border-hairline)',
@@ -1031,11 +1033,11 @@ export function LanguageArcadeView({
               />
 
               {feedback === null && (
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <button
                     type="button"
                     onClick={triggerHint}
-                    className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:w-auto sm:py-1.5"
                     style={{ border: '1px solid var(--border-hairline)' }}
                   >
                     <HelpCircle className="h-3.5 w-3.5" />
@@ -1045,7 +1047,7 @@ export function LanguageArcadeView({
                   <button
                     type="submit"
                     disabled={!typedInput.trim()}
-                    className="btn-primary rounded-md px-4 py-1.5 text-xs font-semibold disabled:opacity-40"
+                    className="btn-primary min-h-[44px] w-full rounded-md px-4 py-2 text-xs font-semibold disabled:opacity-40 sm:w-auto sm:py-1.5"
                   >
                     Submit (Enter)
                   </button>
@@ -1076,7 +1078,7 @@ export function LanguageArcadeView({
             </div>
 
             <div
-              className="rounded-lg p-5 text-center"
+              className="rounded-lg p-4 text-center sm:p-5"
               style={{
                 backgroundColor: 'var(--bg-input)',
                 border: '1px solid var(--border-hairline)',
@@ -1108,7 +1110,7 @@ export function LanguageArcadeView({
                     onClick={() =>
                       registerAnswerOutcome(idx === currentQuestion.correctOptionIndex)
                     }
-                    className="flex items-center justify-between gap-2 rounded-md px-3.5 py-2.5 text-left text-xs font-medium transition-colors hover:bg-[var(--bg-surface-hover)] disabled:cursor-default"
+                    className="flex min-h-[44px] items-center justify-between gap-2 rounded-md px-3.5 py-2.5 text-left text-xs font-medium transition-colors hover:bg-[var(--bg-surface-hover)] disabled:cursor-default"
                     style={{
                       backgroundColor: isSelectedCorrect
                         ? 'var(--bg-surface-hover)'
@@ -1188,7 +1190,7 @@ export function LanguageArcadeView({
               <button
                 type="button"
                 onClick={advanceQuestion}
-                className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold"
+                className="btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold sm:w-auto sm:py-1.5"
               >
                 <span>
                   {hearts <= 0 || currentIdx + 1 >= questions.length

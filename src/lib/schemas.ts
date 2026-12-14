@@ -119,6 +119,33 @@ export const LanguageMetaSchema = z.object({
   level: LanguageLevelSchema,
   bookTitle: z.string().optional(),
   description: z.string().optional(),
+  partnerTag: z.string().optional(),
+});
+
+export const WorkbookSectionSchema = z.enum([
+  'Grammar',
+  'Vocabulary',
+  'Pronunciation',
+  'Practical English',
+  'Words & Phrases',
+  'Review',
+]);
+
+export const WorkbookExerciseTypeSchema = z.enum([
+  'fill_blank',
+  'multiple_choice',
+  'transform',
+]);
+
+export const WorkbookExerciseSchema = z.object({
+  id: z.string().min(1),
+  section: WorkbookSectionSchema,
+  type: WorkbookExerciseTypeSchema,
+  prompt: z.string().min(1),
+  options: z.array(z.string().min(1)).optional(),
+  answer: z.string().min(1),
+  acceptedAnswers: z.array(z.string()).optional(),
+  explanation: z.string().optional(),
 });
 
 /* ==================== CORE ENTITIES ==================== */
@@ -151,6 +178,8 @@ export const TaskSchema = z.object({
   vocabItems: z.array(VocabItemSchema).optional(),
   grammarSummary: z.string().optional(),
   readingPassage: z.string().optional(),
+  workbookExercises: z.array(WorkbookExerciseSchema).optional(),
+  lessonUrl: z.string().optional(),
 });
 
 export const StudySessionSchema = z.object({

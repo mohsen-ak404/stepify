@@ -11,7 +11,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useState } from 'react';
-import { LANGUAGE_STARTER_BOOKS } from '@/lib/languageTemplates';
+import {
+  EXITWEST_AEF_STARTER_BOOK,
+  LANGUAGE_STARTER_BOOKS,
+} from '@/lib/languageTemplates';
 import { useStepifyStore } from '@/store/useStepifyStore';
 import type { LanguageLevel, TargetLanguage } from '@/types/stepify';
 
@@ -36,6 +39,23 @@ export function WorkspaceLauncher({
   const [customTitle, setCustomTitle] = useState('');
   const [customLang, setCustomLang] = useState<TargetLanguage>('en');
   const [customLevel, setCustomLevel] = useState<LanguageLevel>('A1');
+
+  const coreStarterBooks = LANGUAGE_STARTER_BOOKS.filter(
+    (b) => b.id !== EXITWEST_AEF_STARTER_BOOK.id
+  );
+  const exitwestExists = categories.some(
+    (c) =>
+      c.workspaceType === 'language' &&
+      c.name.trim().toLowerCase() === EXITWEST_AEF_STARTER_BOOK.name.trim().toLowerCase()
+  );
+  const exitwestWordCount = EXITWEST_AEF_STARTER_BOOK.lessons.reduce(
+    (sum, lesson) => sum + lesson.vocabItems.length,
+    0
+  );
+  const exitwestWorkbookCount = EXITWEST_AEF_STARTER_BOOK.lessons.reduce(
+    (sum, lesson) => sum + (lesson.workbookExercises?.length || 0),
+    0
+  );
 
   const handleOpenRoadmapWorkspace = () => {
     const firstSkillRoadmap = categories.find((c) => c.workspaceType !== 'language');
@@ -72,7 +92,7 @@ export function WorkspaceLauncher({
     >
       {/* Calm Monochrome Header */}
       <header
-        className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6"
+        className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3.5 sm:px-6"
         style={{ borderBottom: '1px solid var(--border-hairline)' }}
       >
         <div className="flex items-center gap-2.5">
@@ -93,7 +113,7 @@ export function WorkspaceLauncher({
         <button
           type="button"
           onClick={() => setShowLauncher(false)}
-          className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
           style={{ border: '1px solid var(--border-hairline)' }}
         >
           <span>Skip to Workspace</span>
@@ -101,23 +121,23 @@ export function WorkspaceLauncher({
         </button>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-8 px-4 py-10 sm:px-6">
+      <main className="mx-auto max-w-5xl space-y-6 px-3.5 py-6 sm:space-y-8 sm:px-6 sm:py-10">
         {/* Intro */}
         <section className="max-w-2xl space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-[26px]">
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-[26px]">
             Choose your focus workspace
           </h1>
-          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
             Practice languages inside an offline vocabulary &amp; reading studio, or map out
             technical roadmaps with prerequisite tracking and daily study planning.
           </p>
         </section>
 
         {/* Two Primary Workspace Cards */}
-        <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
           {/* Card 1: Language Studio */}
           <div
-            className="flex flex-col justify-between gap-5 rounded-lg p-5"
+            className="flex flex-col justify-between gap-5 rounded-lg p-4 sm:p-5"
             style={{
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
@@ -146,13 +166,79 @@ export function WorkspaceLauncher({
                 </div>
               </div>
 
+              {/* Featured Exitwest Course Track */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  Featured Partner Course
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    createLanguageBook({ templateId: EXITWEST_AEF_STARTER_BOOK.id });
+                    pushToast({
+                      message: exitwestExists
+                        ? `Switched to "${EXITWEST_AEF_STARTER_BOOK.name}"`
+                        : `Opened "${EXITWEST_AEF_STARTER_BOOK.name}" in Language Studio`,
+                      type: 'success',
+                    });
+                  }}
+                  className="group flex min-h-[48px] w-full flex-col gap-2 rounded-lg px-3.5 py-3 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
+                  style={{
+                    backgroundColor: 'var(--bg-canvas)',
+                    border: '1.5px solid var(--border-subtle)',
+                  }}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                        style={{
+                          backgroundColor: 'var(--btn-primary-bg)',
+                          color: 'var(--btn-primary-text)',
+                        }}
+                      >
+                        Exitwest Free Course
+                      </span>
+                      <span
+                        className="font-mono-num rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                        style={{ border: '1px solid var(--border-hairline)' }}
+                      >
+                        SB + WB
+                      </span>
+                      {exitwestExists && (
+                        <span className="font-mono-num text-[10px] text-[var(--accent-emerald)]">
+                          Saved
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="font-mono-num text-[10px] font-medium text-[var(--text-secondary)]">
+                        EN · A1
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--text-primary)]" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      AEF Starter (3rd Ed.) · Files 1–12
+                    </p>
+                    <p className="font-mono-num mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {EXITWEST_AEF_STARTER_BOOK.lessons.length} sections · {exitwestWordCount}{' '}
+                      words · {exitwestWorkbookCount} workbook drills
+                    </p>
+                  </div>
+                </button>
+              </div>
+
               {/* 4 Offline Starter Books */}
               <div className="space-y-2">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   Offline Starter Books
                 </p>
                 <div className="space-y-1.5">
-                  {LANGUAGE_STARTER_BOOKS.map((book) => {
+                  {coreStarterBooks.map((book) => {
                     const wordCount = book.lessons.reduce(
                       (sum, lesson) => sum + lesson.vocabItems.length,
                       0
@@ -175,7 +261,7 @@ export function WorkspaceLauncher({
                             type: 'success',
                           });
                         }}
-                        className="group flex w-full items-center justify-between gap-3 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
+                        className="group flex min-h-[48px] w-full items-center justify-between gap-3 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
                         style={{
                           backgroundColor: 'var(--bg-input)',
                           border: '1px solid var(--border-hairline)',
@@ -294,7 +380,7 @@ export function WorkspaceLauncher({
 
                     <button
                       type="submit"
-                      className="btn-primary ml-auto rounded-md px-3 py-1.5 text-xs font-semibold"
+                      className="btn-primary min-h-[40px] w-full rounded-md px-3 py-1.5 text-xs font-semibold sm:ml-auto sm:w-auto"
                     >
                       Create Book
                     </button>
@@ -306,7 +392,7 @@ export function WorkspaceLauncher({
 
           {/* Card 2: Skill & Programming Roadmaps */}
           <div
-            className="flex flex-col justify-between gap-6 rounded-lg p-5"
+            className="flex flex-col justify-between gap-5 rounded-lg p-4 sm:gap-6 sm:p-5"
             style={{
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
@@ -355,17 +441,17 @@ export function WorkspaceLauncher({
               <button
                 type="button"
                 onClick={handleOpenRoadmapWorkspace}
-                className="btn-primary flex w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-semibold"
+                className="btn-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-semibold"
               >
                 <span>Open Roadmap Workspace</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={onOpenTemplates}
-                  className="flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:py-1.5"
                   style={{
                     backgroundColor: 'var(--bg-input)',
                     border: '1px solid var(--border-hairline)',
@@ -377,7 +463,7 @@ export function WorkspaceLauncher({
                 <button
                   type="button"
                   onClick={onOpenAiImport}
-                  className="flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:py-1.5"
                   style={{
                     backgroundColor: 'var(--bg-input)',
                     border: '1px solid var(--border-hairline)',
@@ -417,7 +503,7 @@ export function WorkspaceLauncher({
                     key={cat.id}
                     type="button"
                     onClick={() => setActiveCategory(cat.id)}
-                    className="group flex items-center justify-between gap-3 rounded-lg p-3.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
+                    className="group flex min-h-[48px] items-center justify-between gap-3 rounded-lg p-3.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
                     style={{
                       backgroundColor: 'var(--bg-surface)',
                       border: '1px solid var(--border-hairline)',

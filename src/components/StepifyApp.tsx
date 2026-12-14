@@ -2,6 +2,7 @@
 
 import confetti from 'canvas-confetti';
 import {
+  ArrowLeftRight,
   BarChart3,
   CalendarDays,
   Check,
@@ -11,6 +12,8 @@ import {
   Languages,
   ListTodo,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Redo2,
   Share2,
@@ -60,11 +63,13 @@ export function StepifyApp() {
   const globalViewMode = useStepifyStore((s) => s.viewMode);
   const isPlannerView = useStepifyStore((s) => s.isPlannerView);
   const showLauncher = useStepifyStore((s) => s.showLauncher);
+  const sidebarCollapsed = useStepifyStore((s) => Boolean(s.sidebarCollapsed));
   const theme = useStepifyStore((s) => s.theme);
 
   const setViewMode = useStepifyStore((s) => s.setViewMode);
   const setPlannerView = useStepifyStore((s) => s.setPlannerView);
   const setShowLauncher = useStepifyStore((s) => s.setShowLauncher);
+  const toggleSidebar = useStepifyStore((s) => s.toggleSidebar);
   const importSharedRoadmap = useStepifyStore((s) => s.importSharedRoadmap);
   const pushToast = useStepifyStore((s) => s.pushToast);
 
@@ -127,6 +132,13 @@ export function StepifyApp() {
       }
 
       const key = e.key.toLowerCase();
+      if (key === 'b' && !e.shiftKey) {
+        if (!useStepifyStore.getState().showLauncher) {
+          e.preventDefault();
+          useStepifyStore.getState().toggleSidebar();
+        }
+        return;
+      }
       if (key === 'z') {
         e.preventDefault();
         const temporal = useStepifyStore.temporal.getState();
@@ -241,34 +253,51 @@ export function StepifyApp() {
 
       {/* Main Content — Flush Edge-to-Edge Architecture */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar */}
+        {/* Top Bar — Contextual & Mobile Clean Single Row */}
         <header
-          className="flex h-13 shrink-0 items-center justify-between gap-3 px-4 sm:px-5"
+          className="flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:px-5"
           style={{
             borderBottom: '1px solid var(--border-hairline)',
             backgroundColor: 'var(--bg-canvas)',
           }}
         >
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] md:hidden"
-              aria-label="Open menu"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] lg:hidden"
+              aria-label="Open navigation menu"
             >
               <Menu className="h-4 w-4" />
             </button>
 
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              className="hidden h-8 w-8 shrink-0 place-items-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] lg:grid"
+              title={
+                sidebarCollapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'
+              }
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!sidebarCollapsed}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
+            </button>
+
             <div className="flex min-w-0 items-center gap-1.5 text-xs">
-              <span className="hidden text-[var(--text-muted)] sm:inline">Stepify</span>
-              <ChevronRight className="hidden h-3.5 w-3.5 text-[var(--text-muted)] sm:inline" />
+              <span className="hidden text-[var(--text-muted)] md:inline">Stepify</span>
+              <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] md:inline" />
               <span className="truncate font-medium text-[var(--text-primary)]" dir="auto">
                 {isPlannerView ? 'Daily Planner' : activeCategory?.name || 'Workspace'}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Segmented Workspace & Planner Switcher */}
             <div
               className="inline-flex items-center rounded-lg p-0.5"
@@ -310,7 +339,7 @@ export function StepifyApp() {
                         setViewMode(id);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+                    className="inline-flex min-h-[30px] items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors sm:px-2.5"
                     style={{
                       backgroundColor: active ? 'var(--bg-surface-hover)' : 'transparent',
                       color: active ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -325,76 +354,95 @@ export function StepifyApp() {
                     }
                   >
                     <Icon className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">{label}</span>
+                    <span className="hidden md:inline">{label}</span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Undo / Redo Controls */}
-            <div
-              className="inline-flex items-center rounded-lg p-0.5"
-              style={{
-                backgroundColor: 'var(--bg-sidebar)',
-                border: '1px solid var(--border-hairline)',
-              }}
-            >
+            {isLanguageBook ? (
               <button
                 type="button"
-                disabled={!canUndo}
-                onClick={() => undo()}
-                className="rounded-md p-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
-                title="Undo (Ctrl+Z)"
-                aria-label="Undo"
+                onClick={() => setShowLauncher(true)}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+                title="Switch Workspace Mode"
+                aria-label="Switch Mode"
               >
-                <Undo2 className="h-3.5 w-3.5" />
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Switch Mode</span>
               </button>
-              <button
-                type="button"
-                disabled={!canRedo}
-                onClick={() => redo()}
-                className="rounded-md p-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
-                title="Redo (Ctrl+Shift+Z)"
-                aria-label="Redo"
-              >
-                <Redo2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {activeCategory && !isPlannerView && !isLanguageBook && (
+            ) : !isPlannerView ? (
               <>
+                {/* Undo / Redo Controls (Skill Roadmap Canvas / List only) */}
+                <div
+                  className="hidden items-center rounded-lg p-0.5 sm:inline-flex"
+                  style={{
+                    backgroundColor: 'var(--bg-sidebar)',
+                    border: '1px solid var(--border-hairline)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    disabled={!canUndo}
+                    onClick={() => undo()}
+                    className="rounded-md p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
+                    title="Undo (Ctrl+Z)"
+                    aria-label="Undo"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canRedo}
+                    onClick={() => redo()}
+                    className="rounded-md p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
+                    title="Redo (Ctrl+Shift+Z)"
+                    aria-label="Redo"
+                  >
+                    <Redo2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {activeCategory && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleCopyMarkdown}
+                      className="hidden rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] lg:inline-flex"
+                      style={{ border: '1px solid var(--border-hairline)' }}
+                      title="Copy roadmap as Markdown checklist"
+                      aria-label="Copy as Markdown"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyShareLink}
+                      className="hidden rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:inline-flex"
+                      style={{ border: '1px solid var(--border-hairline)' }}
+                      title="Copy shareable roadmap link"
+                      aria-label="Share roadmap link"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                )}
+
                 <button
                   type="button"
-                  onClick={handleCopyMarkdown}
-                  className="hidden rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] lg:inline-flex"
-                  style={{ border: '1px solid var(--border-hairline)' }}
-                  title="Copy roadmap as Markdown checklist"
-                  aria-label="Copy as Markdown"
+                  onClick={() => setAiModalOpen(true)}
+                  className="btn-primary inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold sm:px-3"
                 >
-                  <Copy className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyShareLink}
-                  className="hidden rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:inline-flex"
-                  style={{ border: '1px solid var(--border-hairline)' }}
-                  title="Copy shareable roadmap link"
-                  aria-label="Share roadmap link"
-                >
-                  <Share2 className="h-3.5 w-3.5" />
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Import from AI</span>
+                  <span className="sm:hidden">AI</span>
                 </button>
               </>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setAiModalOpen(true)}
-              className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Import from AI</span>
-              <span className="sm:hidden">AI</span>
-            </button>
+            ) : null}
           </div>
         </header>
 

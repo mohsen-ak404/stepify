@@ -35,6 +35,28 @@ import type {
 } from '@/types/stepify';
 
 const LAUNCHER_DISMISSED_SESSION_KEY = 'stepify_launcher_dismissed_v3';
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'stepify_sidebar_collapsed_v1';
+
+function readSidebarCollapsedStorage(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeSidebarCollapsedStorage(collapsed: boolean) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      SIDEBAR_COLLAPSED_STORAGE_KEY,
+      collapsed ? 'true' : 'false'
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function isLauncherDismissedInSession(): boolean {
   if (typeof window === 'undefined') return false;
@@ -74,6 +96,7 @@ export interface StepifyPersistedData {
   mistakeBank: MistakeItem[];
   arcadeStats: ArcadeStats;
   arcadeXp: number;
+  sidebarCollapsed?: boolean;
 }
 
 export type StepifyTemporalSnapshot = Pick<
@@ -107,6 +130,8 @@ interface StepifyStore extends StepifyPersistedData {
   setViewMode: (mode: ViewMode) => void;
   setPlannerView: (open: boolean) => void;
   setShowLauncher: (show: boolean) => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  toggleSidebar: () => void;
   setActiveCategory: (categoryId: string) => void;
   setSelectedNodeId: (taskId: string | null) => void;
 
@@ -198,6 +223,16 @@ interface StepifyStore extends StepifyPersistedData {
     input: {
       phase?: string;
       title: string;
+      grammarSummary?: string;
+      readingPassage?: string;
+    }
+  ) => string | null;
+  addExtractedChapter: (
+    bookId: string,
+    input: {
+      chapterTitle: string;
+      phase?: string;
+      vocabItems: VocabItem[];
       grammarSummary?: string;
       readingPassage?: string;
     }
@@ -360,6 +395,7 @@ function createSeedData(): StepifyPersistedData {
       totalCorrect: 0,
     },
     arcadeXp: 0,
+    sidebarCollapsed: false,
   };
 }
 
@@ -413,6 +449,19 @@ export const useStepifyStore = create<StepifyStore>()(
         setShowLauncher: (show) => {
           writeLauncherDismissedInSession(!show);
           set({ showLauncher: show });
+        },
+
+        setSidebarCollapsed: (collapsed) => {
+          writeSidebarCollapsedStorage(collapsed);
+          set({ sidebarCollapsed: collapsed });
+        },
+
+        toggleSidebar: () => {
+          set((state) => {
+            const next = !state.sidebarCollapsed;
+            writeSidebarCollapsedStorage(next);
+            return { sidebarCollapsed: next };
+          });
         },
 
         setActiveCategory: (categoryId) => {
@@ -1341,7 +1390,17 @@ export const useStepifyStore = create<StepifyStore>()(
         },
 
         addLanguageChapter: (bookId, input) => {
-          const title = input.title.trim();
+          return get().addExtractedChapter(bookId, {
+            chapterTitle: input.title,
+            phase: input.phase,
+            vocabItems: [],
+            grammarSummary: input.grammarSummary,
+            readingPassage: input.readingPassage,
+          });
+        },
+
+        addExtractedChapter: (bookId, input) => {
+          const title = input.chapterTitle.trim();
           if (!title) return null;
           const chapterId = generateId('task');
           const now = Date.now();
@@ -1360,7 +1419,7 @@ export const useStepifyStore = create<StepifyStore>()(
                 status: 'pending',
                 priority: 'medium',
                 difficulty: 'medium',
-                estimatedMinutes: 20,
+                estimatedMinutes: Math.max(15, Math.min(60, input.vocabItems.length * 3 || 20)),
                 note: input.grammarSummary?.trim() || '',
                 url: '',
                 description: input.grammarSummary?.trim() || undefined,
@@ -1371,7 +1430,7 @@ export const useStepifyStore = create<StepifyStore>()(
                 reviewIntervalDays: null,
                 reviewDueAt: null,
                 createdAt: now,
-                vocabItems: [],
+                vocabItems: input.vocabItems,
                 grammarSummary: input.grammarSummary?.trim() || undefined,
                 readingPassage: input.readingPassage?.trim() || undefined,
               };
@@ -1732,6 +1791,7 @@ export const useStepifyStore = create<StepifyStore>()(
         mistakeBank: state.mistakeBank,
         arcadeStats: state.arcadeStats,
         arcadeXp: state.arcadeXp,
+        sidebarCollapsed: Boolean(state.sidebarCollapsed),
       }),
       merge: (persistedState, currentState) => {
         const persisted = (persistedState || {}) as Partial<StepifyPersistedData>;
@@ -1776,6 +1836,11 @@ export const useStepifyStore = create<StepifyStore>()(
             ? persisted.arcadeXp
             : currentState.arcadeXp;
 
+        const sidebarCollapsed =
+          typeof persisted.sidebarCollapsed === 'boolean'
+            ? persisted.sidebarCollapsed
+            : readSidebarCollapsedStorage();
+
         const rawTheme = persisted.theme as string | undefined;
         let migratedTheme = currentState.theme;
         if (rawTheme === 'obsidian' || rawTheme === 'paper-light' || rawTheme === 'graphite') {
@@ -1796,6 +1861,7 @@ export const useStepifyStore = create<StepifyStore>()(
           mistakeBank,
           arcadeStats,
           arcadeXp,
+          sidebarCollapsed,
           theme: migratedTheme,
           categories: migratedCategories,
         };

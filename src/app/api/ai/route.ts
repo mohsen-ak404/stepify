@@ -1,9 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
+  buildDefineWordPrompts,
+  buildEvaluateProductionPrompts,
+  buildExtractChapterPrompts,
+  DefinedWordSchema,
+  ExtractedChapterSchema,
+  ProductionEvaluationSchema,
+} from '@/lib/chapterExtractor';
+import {
   DifficultySchema,
   GeneratedQuizSchema,
   RoadmapDomainCategorySchema,
+  TargetLanguageSchema,
   TaskPrioritySchema,
 } from '@/lib/schemas';
 
@@ -434,6 +443,84 @@ async function callChatCompletions(params: {
   }
 }
 
+async function runStructuredAiAction<T>(params: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+  schema: z.ZodType<T>;
+  contextLabel: string;
+  maxTokens?: number;
+  temperature?: number;
+  preNormalize?: (raw: Record<string, unknown>) => void;
+}): Promise<{ ok: true; data: T } | { ok: false; status: number; error: string }> {
+  const completion = await callChatCompletions({
+    baseUrl: params.baseUrl,
+    apiKey: params.apiKey,
+    model: params.model,
+    messages: [
+      { role: 'system', content: params.systemPrompt },
+      { role: 'user', content: params.userPrompt },
+    ],
+    maxTokens: params.maxTokens ?? 4096,
+    temperature: params.temperature ?? 0.3,
+    timeoutMs: 60_000,
+    enforceJson: true,
+  });
+
+  if (!completion.ok) {
+    return { ok: false, status: completion.status, error: completion.error };
+  }
+
+  const parsed = parseAiJsonObject(completion.content, completion.finishReason);
+  if (!parsed.ok) {
+    return { ok: false, status: 422, error: parsed.error };
+  }
+
+  if (params.preNormalize) {
+    params.preNormalize(parsed.data);
+  }
+
+  const validated = params.schema.safeParse(parsed.data);
+  if (!validated.success) {
+    return {
+      ok: false,
+      status: 422,
+      error: formatZodValidationError(validated.error, params.contextLabel),
+    };
+  }
+
+  return { ok: true, data: validated.data };
+}
+
+function normalizeArticleField(raw: unknown): 'der' | 'die' | 'das' | '' | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === 'der' || cleaned === 'die' || cleaned === 'das' || cleaned === '') {
+    return cleaned;
+  }
+  return undefined;
+}
+
+function normalizeCefrLevelField(
+  raw: unknown
+): 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const upper = raw.trim().toUpperCase();
+  if (upper === 'A1' || upper === 'A2' || upper === 'B1' || upper === 'B2' || upper === 'C1') {
+    return upper;
+  }
+  return undefined;
+}
+
+function resolveTargetLang(raw: unknown): 'en' | 'de' | 'other' {
+  const parsed = TargetLanguageSchema.safeParse(
+    typeof raw === 'string' ? raw.trim().toLowerCase() : 'en'
+  );
+  return parsed.success ? parsed.data : 'en';
+}
+
 /* ==================== ROUTE HANDLER ==================== */
 
 export async function POST(req: NextRequest) {
@@ -445,11 +532,20 @@ export async function POST(req: NextRequest) {
   }
 
   const action = body.action;
-  if (action !== 'test' && action !== 'generate-roadmap' && action !== 'generate-quiz') {
+  const allowedActions = new Set([
+    'test',
+    'generate-roadmap',
+    'generate-quiz',
+    'extract_chapter',
+    'define_word',
+    'evaluate_production',
+  ]);
+  if (typeof action !== 'string' || !allowedActions.has(action)) {
     return NextResponse.json(
       {
         ok: false,
-        error: 'Unsupported action. Expected "test", "generate-roadmap", or "generate-quiz".',
+        error:
+          'Unsupported action. Expected "test", "generate-roadmap", "generate-quiz", "extract_chapter", "define_word", or "evaluate_production".',
       },
       { status: 400 }
     );
@@ -630,6 +726,153 @@ export async function POST(req: NextRequest) {
       ok: true,
       quiz: validatedQuiz.data,
     });
+  }
+
+  /* ---------- ACTION: EXTRACT CHAPTER (V3) ---------- */
+  if (action === 'extract_chapter') {
+    const rawText = typeof body.rawText === 'string' ? body.rawText.trim() : '';
+    if (!rawText) {
+      return NextResponse.json(
+        { ok: false, error: 'Please provide chapter text to extract.' },
+        { status: 400 }
+      );
+    }
+
+    const targetLanguage = resolveTargetLang(body.targetLanguage);
+    const level = typeof body.level === 'string' && body.level.trim() ? body.level.trim() : 'A2';
+    const bookTitle = typeof body.bookTitle === 'string' ? body.bookTitle.trim() : undefined;
+
+    const { systemPrompt, userPrompt } = buildExtractChapterPrompts({
+      rawText,
+      targetLanguage,
+      level,
+      bookTitle,
+    });
+
+    const result = await runStructuredAiAction({
+      baseUrl: resolvedBaseUrl,
+      apiKey: resolvedApiKey,
+      model: resolvedModel,
+      systemPrompt,
+      userPrompt,
+      schema: ExtractedChapterSchema,
+      contextLabel: 'extract_chapter',
+      maxTokens: 6144,
+      temperature: 0.3,
+      preNormalize: (raw) => {
+        if (Array.isArray(raw.vocabItems)) {
+          raw.vocabItems = raw.vocabItems.slice(0, 20).map((item) => {
+            if (!item || typeof item !== 'object') return item;
+            const vObj = item as Record<string, unknown>;
+            return {
+              ...vObj,
+              article: normalizeArticleField(vObj.article),
+              level: normalizeCefrLevelField(vObj.level),
+            };
+          });
+        }
+      },
+    });
+
+    if (!result.ok) {
+      return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
+    }
+
+    return NextResponse.json({ ok: true, chapter: result.data });
+  }
+
+  /* ---------- ACTION: DEFINE WORD (V3) ---------- */
+  if (action === 'define_word') {
+    const word = typeof body.word === 'string' ? body.word.trim() : '';
+    if (!word) {
+      return NextResponse.json(
+        { ok: false, error: 'Please provide a word to define.' },
+        { status: 400 }
+      );
+    }
+
+    const contextSentence =
+      typeof body.contextSentence === 'string' ? body.contextSentence.trim() : '';
+    const targetLanguage = resolveTargetLang(body.targetLanguage);
+
+    const { systemPrompt, userPrompt } = buildDefineWordPrompts({
+      word,
+      contextSentence,
+      targetLanguage,
+    });
+
+    const result = await runStructuredAiAction({
+      baseUrl: resolvedBaseUrl,
+      apiKey: resolvedApiKey,
+      model: resolvedModel,
+      systemPrompt,
+      userPrompt,
+      schema: DefinedWordSchema,
+      contextLabel: 'define_word',
+      maxTokens: 2048,
+      temperature: 0.25,
+      preNormalize: (raw) => {
+        raw.article = normalizeArticleField(raw.article);
+      },
+    });
+
+    if (!result.ok) {
+      return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
+    }
+
+    return NextResponse.json({ ok: true, definition: result.data });
+  }
+
+  /* ---------- ACTION: EVALUATE PRODUCTION (V3) ---------- */
+  if (action === 'evaluate_production') {
+    const userText = typeof body.userText === 'string' ? body.userText.trim() : '';
+    if (!userText) {
+      return NextResponse.json(
+        { ok: false, error: 'Please write sentences or a summary before submitting.' },
+        { status: 400 }
+      );
+    }
+
+    const targetWords = Array.isArray(body.targetWords)
+      ? body.targetWords.filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
+      : [];
+    const passageSummaryMode = Boolean(body.passageSummaryMode);
+    const targetLanguage = resolveTargetLang(body.targetLanguage);
+    const level = typeof body.level === 'string' && body.level.trim() ? body.level.trim() : 'A2';
+
+    const { systemPrompt, userPrompt } = buildEvaluateProductionPrompts({
+      userText,
+      targetWords,
+      passageSummaryMode,
+      targetLanguage,
+      level,
+    });
+
+    const result = await runStructuredAiAction({
+      baseUrl: resolvedBaseUrl,
+      apiKey: resolvedApiKey,
+      model: resolvedModel,
+      systemPrompt,
+      userPrompt,
+      schema: ProductionEvaluationSchema,
+      contextLabel: 'evaluate_production',
+      maxTokens: 2048,
+      temperature: 0.3,
+      preNormalize: (raw) => {
+        if (raw.score !== undefined) {
+          const coerced = Number(raw.score);
+          if (Number.isFinite(coerced)) {
+            raw.score = Math.max(0, Math.min(100, Math.round(coerced)));
+          }
+        }
+      },
+    });
+
+    if (!result.ok) {
+      return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
+    }
+
+    return NextResponse.json({ ok: true, evaluation: result.data });
   }
 
   /* ---------- ACTION: GENERATE ROADMAP ---------- */

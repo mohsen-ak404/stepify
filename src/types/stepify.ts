@@ -23,6 +23,9 @@ import type {
   ViewModeSchema,
   VocabArticleSchema,
   VocabItemSchema,
+  WorkbookExerciseSchema,
+  WorkbookExerciseTypeSchema,
+  WorkbookSectionSchema,
   WorkspaceTypeSchema,
 } from '@/lib/schemas';
 
@@ -101,6 +104,22 @@ export interface VocabItem {
 
 export type _VocabItemSchemaSync = z.infer<typeof VocabItemSchema>;
 
+export type WorkbookSection = z.infer<typeof WorkbookSectionSchema>;
+export type WorkbookExerciseType = z.infer<typeof WorkbookExerciseTypeSchema>;
+
+export interface WorkbookExercise {
+  id: string;
+  section: WorkbookSection;
+  type: WorkbookExerciseType;
+  prompt: string;
+  options?: string[];
+  answer: string;
+  acceptedAnswers?: string[];
+  explanation?: string;
+}
+
+export type _WorkbookExerciseSchemaSync = z.infer<typeof WorkbookExerciseSchema>;
+
 export type StudySession = z.infer<typeof StudySessionSchema>;
 
 export type QuizResult = z.infer<typeof QuizResultSchema>;
@@ -141,6 +160,8 @@ export interface TaskItem {
   vocabItems?: VocabItem[];
   grammarSummary?: string;
   readingPassage?: string;
+  workbookExercises?: WorkbookExercise[];
+  lessonUrl?: string;
 }
 
 export interface RoadmapCategory {
