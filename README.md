@@ -1,44 +1,27 @@
-# Stepify  — Visual Learning Roadmap & Productivity Workspace
+# Stepify — Visual Learning Roadmap & Productivity Platform
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-stepify--seven.vercel.app-10B981?style=flat-square&logo=vercel&logoColor=white)](https://stepify-seven.vercel.app/)
 
 ![Next.js](https://img.shields.io/badge/Next.js-15.3-0A0A0A?style=flat-square&logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.1-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
-![React Flow](https://img.shields.io/badge/React_Flow-12.6-FF0072?style=flat-square)
-![Recharts](https://img.shields.io/badge/Recharts-2.15-10B981?style=flat-square)
+![Dexie](https://img.shields.io/badge/Dexie.js-IndexedDB-10B981?style=flat-square)
 ![Zustand](https://img.shields.io/badge/Zustand-5.0-443E38?style=flat-square)
 
-**Stepify** is a minimalist, high-craft visual learning roadmap, checklist, and productivity workspace built with Next.js App Router, TypeScript, and Tailwind CSS. Designed with a neutral monochrome aesthetic inspired by Vercel, Raycast, and Cron, it turns raw AI-generated study plans into interactive node graphs, structured phase checklists, and progress analytics—with zero backend required.
+**Stepify v2** is an offline-first, visual AI learning platform built with Next.js App Router, TypeScript, and IndexedDB (Dexie). Designed around a minimalist monochrome aesthetic (**Obsidian**, **Paper Light**, and **Graphite**) with full **bi-directional (`dir="auto"`)** support for English and RTL/Persian study content, Stepify turns goals and study plans into dependency-aware roadmaps, SM-2 review queues, daily study schedules, quizzes, and real learning analytics.
 
 ---
 
-##  Key Features
+## Key Features (v2)
 
-### 1. Interactive Visual Roadmap (`@xyflow/react`)
-- **3-Column Winding Snake Layout:** Automatically organizes tasks per phase into a compact 3-column winding grid (`left → right`, then `right → left`) separated by full-width collapsible **Phase Milestone** banners.
-- **Live Path Progression:** Completed edges highlight along the path, while the first incomplete task is marked with a crisp **`NEXT`** indicator and auto-focused on load.
-- **Smooth Canvas Navigation:** Standard mouse wheel scrolling pans smoothly (`panOnScroll`), `Ctrl + Scroll` / pinch zooms, plus a **Phase Quick-Jump bar**, **Next** focus button, **Fit View**, zoom controls, and a theme-aware **MiniMap** toggle.
-- **Slide-Over Node Drawer:** Click any node to edit its title, phase, difficulty, estimated duration, study notes, clickable resource URL, spaced-repetition review interval, or launch Focus Mode.
-
-### 2. Structured List View & Smart AI Importer
-- **Collapsible Phase Accordions:** Track per-phase completion (`done/total`) with inline progress bars, quick-add bar (`Enter`) with difficulty & duration selectors, status/difficulty filters, instant search, inline editing, and drag-and-drop reordering.
-- **Smart AI-Text-to-Roadmap Parser (`src/lib/parser.ts`):** Paste study plans copied from **ChatGPT, Gemini, Claude, or DeepSeek** directly into the **Import from AI** modal—no API key required. Automatically detects phase headers (`## `, `### `, `[Phase 1: ...]`, `Phase 1:`), strips markdown bullets/checkboxes/numbering/inline `[Phase ...]` prefixes, infers difficulty & duration tags (`[Easy]`, `(30m)`), and generates both the List View and React Flow graph.
-- **Curated Starter Templates:** One-click import for 4 multi-phase roadmaps (*JavaScript 0 to 100*, *Modern HTML & CSS*, *React & Next.js Mastery*, and *Git & GitHub Essentials*), pre-seeded with *JavaScript 0 to 100* and 14-day sample activity on first load.
-
-### 3. Analytics & Gamification (`recharts`)
-- **KPI Overview:** Overall completion percentage, **Daily Learning Streak** (`🔥`), **XP & Level progression** (`Lv.1 Explorer` → `Lv.10 Architect` weighted by Easy/Medium/Hard completions + streak bonus), and **Estimated Completion Date** derived from your 14-day pace.
-- **Interactive Charts:** 14-day Completion Trend (`AreaChart`), Phase Progress Breakdown (`BarChart`), Difficulty Distribution (`PieChart`), and a **12-week GitHub-style Activity Heatmap** with hover tooltips.
-
-### 4. Focus Mode, Spaced Repetition & Command Palette
-- **Floating Focus Mode (Pomodoro Timer):** Launchable from any task row, roadmap node, or detail drawer with `25:00` Focus / `05:00` Break modes, synthesized **Web Audio API** completion chime, optional browser notifications, and one-click **Mark Done**.
-- **Spaced Repetition Review Queue:** Flag completed steps with `3d` or `7d` review intervals and track upcoming items in the sidebar's **Due for Review** queue.
-- **Command Palette (`Ctrl + K` / `⌘ + K`):** Keyboard-first navigation to switch roadmaps, switch views (`Roadmap` / `List` / `Analytics`), change themes, open modals, or jump directly to any task.
-
-### 5. Themes, Sharing, Portability & Bi-Directional Text
-- **3 Monochrome Themes:** Switch anytime between **Obsidian** (default `#0A0A0A`), **Paper Light** (`#FAFAFA`), and **Graphite** (`#161618`).
-- **Zero-Backend Sharing & Backups:** Generate compressed shareable URLs (`#import=...` via `CompressionStream`), copy checklists as **Markdown**, and export/import full **JSON** backups.
-- **Bi-Directional (`dir="auto"`) Support:** Clean mixed-script rendering for English and RTL/Persian text across titles, node labels, notes, and inputs within an LTR shell.
+- **Visual Roadmap Canvas & Node Workspace (`@xyflow/react`):** Interactive 3-column winding snake layout grouped by collapsible phase milestones, live path progression, `NEXT` focus targeting, prerequisite task locking, inline subtasks, categorized learning resources, study notes, and `50`-step Undo/Redo history (`zundo` via `Ctrl+Z` / `Ctrl+Shift+Z`).
+- **BYOK AI Engine (`/api/ai`):** Secure server-side OpenAI-compatible proxy supporting **OpenRouter**, **DeepSeek**, **Groq**, **Gemini**, and **Custom** endpoints, with reasoning-model token handling, `json_object` mode fallback, and strict Zod output validation. User API keys remain strictly client-side in `localStorage`.
+- **AI Roadmap Generator & Knowledge Quizzes:** Generate multi-phase roadmaps (with prerequisites, subtasks, difficulty, and estimated minutes) in **English** or **Persian (فارسی)**, paste raw AI text via `src/lib/parser.ts`, or launch per-step interactive quizzes (`mcq`, `true_false`, `code_output`) with instant explanations and IndexedDB attempt history.
+- **SM-2 Spaced Repetition (`src/lib/sm2.ts`):** Pure SM-2 scheduling engine powering a distraction-free active-recall review session modal (`Again` / `Hard` / `Good` / `Easy` with keyboard shortcuts `Space` and `1`–`4`) and a live sidebar **Due for Review** queue.
+- **Daily & Weekly Learning Planner (`src/lib/planner.ts`):** Deterministic schedule generator prioritizing due SM-2 reviews and unlocked high-priority tasks within a configurable daily study budget (`30m`–`180m`), complete with Today & 7-Day Week views and a Pomodoro **Focus Mode** timer (`25m` / `5m` + Web Audio chime) that persists `StudySession` records directly to IndexedDB.
+- **Multi-Format Import & Export (`src/lib/importExport.ts`):** Drag-and-drop Zod-validated importer (`.json`, `.md`, `.csv`, `.xlsx`) with CSV template download and live preview, plus exports to **JSON** (v2 backup), **Markdown** checklists, **CSV** (UTF-8 BOM for Excel/Persian), and printable **PDF** study sheets.
+- **Real Dexie Analytics (`src/lib/analytics.ts`):** Scoped **Active Roadmap** / **All Roadmaps** dashboard featuring 4 KPI cards (Completion, Quiz Mastery, Focus Time, SM-2 Retention), a pure monochrome **14-Day Study Activity** bar chart, recent quizzes, `needs_review` jump list, estimated-vs-actual breakdown table, and a 12-week activity heatmap.
+- **Command Palette & URL Sharing:** `Ctrl+K` / `⌘+K` quick switcher, curated starter templates, and compressed `#import=...` URL sharing.
 
 ---
 
@@ -46,12 +29,12 @@
 
 - **Framework:** [Next.js 15](https://nextjs.org/) (App Router) & [React 19](https://react.dev/)
 - **Language:** [TypeScript 5](https://www.typescriptlang.org/) (`strict: true`)
-- **Styling:** [Tailwind CSS v4](https://tailwindcss.com/) + CSS custom property themes
-- **Node Canvas:** [`@xyflow/react`](https://reactflow.dev/)
-- **Charts:** [`recharts`](https://recharts.org/)
-- **State & Persistence:** [`zustand`](https://zustand.docs.pmnd.rs/) with `persist` middleware (`localStorage`)
-- **Motion, Icons & Effects:** [`framer-motion`](https://www.framer.com/motion/), [`lucide-react`](https://lucide.dev/), [`canvas-confetti`](https://www.npmjs.com/package/canvas-confetti)
-- **Typography:** `Plus Jakarta Sans` & `JetBrains Mono` via `next/font/google`
+- **Styling:** [Tailwind CSS v4](https://tailwindcss.com/) + CSS variable themes
+- **State & Persistence:** [Zustand](https://zustand.docs.pmnd.rs/) + [Zundo](https://github.com/charkour/zundo) + [Dexie.js](https://dexie.org/) (IndexedDB with automatic `localStorage` migration)
+- **Validation:** [Zod](https://zod.dev/)
+- **Roadmap Canvas & Dates:** [`@xyflow/react`](https://reactflow.dev/), [`date-fns`](https://date-fns.org/)
+- **Import & Export:** [PapaParse](https://www.papaparse.com/), [SheetJS (`xlsx`)](https://sheetjs.com/), [jsPDF](https://parall.ax/products/jspdf)
+- **UI & Fonts:** [`framer-motion`](https://www.framer.com/motion/), [`lucide-react`](https://lucide.dev/), [`canvas-confetti`](https://www.npmjs.com/package/canvas-confetti), `Plus Jakarta Sans` & `JetBrains Mono`
 
 ---
 
@@ -71,7 +54,17 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-### Production Build & Type Check
+### Optional Server Environment Variables
+
+Stepify works offline without keys, and users can enter their own key inside **AI Settings** (stored only in browser `localStorage`). To provide an optional server-side fallback for `/api/ai`, create `.env.local` (ignored by `.gitignore`):
+
+```env
+OPENAI_API_KEY=your_api_key_here
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_MODEL=openrouter/free
+```
+
+### Type Check & Production Build
 
 ```bash
 npx tsc --noEmit
@@ -81,63 +74,53 @@ npm run start
 
 ---
 
-## AI Workflow & BYOK Configuration
-
-Currently, Stepify runs **100% client-side** without requiring any API keys:
-- Use **Import from AI** to paste study plans generated by **DeepSeek, OpenRouter, OpenAI (ChatGPT), Gemini, or Claude** and parse them locally via `src/lib/parser.ts`.
-
-If you extend Stepify with a **BYOK (Bring Your Own Key)** AI assistant route (e.g., `/api/generate-roadmap` calling an OpenAI-compatible, DeepSeek, or OpenRouter endpoint), keep secrets out of git using `.env.local` (already ignored by `.gitignore`):
-
-```env
-# Optional environment variables for custom BYOK AI API routes
-OPENAI_API_KEY=your_key_here
-OPENAI_BASE_URL=https://api.deepseek.com/v1
-```
-
----
-
 ## Project Structure
 
 ```text
 src/
 ├── app/
-│   ├── globals.css                # Monochrome theme tokens (Obsidian, Paper Light, Graphite) & React Flow styles
-│   ├── layout.tsx                 # Root layout, Google Fonts (Plus Jakarta Sans & JetBrains Mono), metadata
-│   └── page.tsx                   # Main entry page
+│   ├── api/ai/route.ts            # OpenAI-compatible AI proxy (test, generate-roadmap, generate-quiz)
+│   ├── globals.css                # Monochrome theme tokens (Obsidian, Paper Light, Graphite) & canvas styles
+│   ├── layout.tsx                 # Root layout, Google Fonts & metadata
+│   └── page.tsx                   # Entry page
 ├── components/
-│   ├── ActivityHeatmap.tsx        # 12-week daily completion heatmap with hover tooltips
-│   ├── AiImportModal.tsx          # Smart AI study-plan importer modal with live phase/task preview
-│   ├── AnalyticsDashboard.tsx     # Recharts KPI cards, 14-day AreaChart, Phase BarChart & Difficulty Donut
-│   ├── CategoryModal.tsx          # Create / edit roadmap modal with marker color selector
-│   ├── CommandPalette.tsx         # Ctrl+K / Cmd+K keyboard command palette
-│   ├── FocusWidget.tsx            # Floating Pomodoro timer with Web Audio API chime
-│   ├── ListView.tsx               # Phase accordions, filters, inline edit, notes & drag-and-drop
-│   ├── NodeDrawer.tsx             # Slide-over node detail, resource URL & spaced repetition drawer
-│   ├── RoadmapCanvas.tsx          # @xyflow/react 3-column snake canvas, Phase Quick-Jump & MiniMap
-│   ├── Sidebar.tsx                # Borderless roadmap navigation, Due for Review queue, themes & JSON backup
-│   ├── StepifyApp.tsx             # Top-level shell, view switcher, URL hash share import & confetti
-│   ├── TemplatesModal.tsx         # Starter roadmap templates browser
-│   └── ToastContainer.tsx         # Animated toast notifications with Undo support
+│   ├── ActivityHeatmap.tsx        # 12-week completion heatmap
+│   ├── AiImportModal.tsx          # AI prompt-to-roadmap generator & raw text parser modal
+│   ├── AiSettingsModal.tsx        # BYOK provider presets & connection tester
+│   ├── AnalyticsDashboard.tsx     # Scoped KPIs, 14-day study bar chart, quizzes & breakdown tables
+│   ├── CategoryModal.tsx          # Roadmap create / edit modal
+│   ├── CommandPalette.tsx         # Ctrl+K / Cmd+K quick navigation
+│   ├── DailyPlannerView.tsx       # Today & 7-day learning planner UI
+│   ├── FocusWidget.tsx            # Floating Pomodoro timer wired to Dexie studySessions
+│   ├── ImportExportModal.tsx      # Drag-and-drop JSON/MD/CSV/XLSX importer & multi-format exporter
+│   ├── ListView.tsx               # Phase accordions, filters, inline edit & drag-and-drop
+│   ├── NodeDrawer.tsx             # Slide-over task editor (status, prerequisites, subtasks, resources, quiz, SM-2)
+│   ├── QuizModal.tsx              # Interactive AI quiz runner & Dexie history persistence
+│   ├── ReviewSessionModal.tsx     # Active-recall SM-2 flashcard review modal
+│   ├── RoadmapCanvas.tsx          # @xyflow/react winding canvas, Phase Quick-Jump, MiniMap & lock badges
+│   ├── Sidebar.tsx                # Navigation, Daily Planner tab, SM-2 review queue & workspace backup
+│   ├── StepifyApp.tsx             # App shell, view switcher, Undo/Redo shortcuts & share hash importer
+│   ├── TemplatesModal.tsx         # Curated multi-phase starter templates
+│   └── ToastContainer.tsx         # Toast notifications with Undo support
 ├── data/
-│   └── templates.ts               # Curated multi-phase starter roadmaps & accent colors
+│   └── templates.ts               # Starter roadmaps & accent palette
 ├── lib/
-│   ├── parser.ts                  # Phase-aware AI text parser & inline [Phase ...] migration helper
-│   ├── roadmapLayout.ts           # 3-column winding snake layout generator for React Flow
-│   ├── share.ts                   # Compressed #import= URL hash encoder/decoder & Markdown exporter
-│   └── utils.ts                   # Date helpers, streak, XP/level & 14-day pace ETA calculations
+│   ├── aiConfig.ts                # Client-side localStorage BYOK configuration helpers
+│   ├── analytics.ts               # Pure analytics aggregations (quizzes, study time, SM-2 health, breakdowns)
+│   ├── db.ts                      # Dexie IndexedDB database & Zustand StateStorage adapter
+│   ├── importExport.ts            # Zod-validated JSON/MD/CSV/XLSX parsers & JSON/MD/CSV/PDF exporters
+│   ├── parser.ts                  # Smart AI-text-to-roadmap parser & legacy phase migration
+│   ├── planner.ts                 # Deterministic 7-day schedule generator & date helpers
+│   ├── roadmapLayout.ts           # 3-column winding snake React Flow layout builder
+│   ├── schemas.ts                 # Zod v2 schemas & import validator
+│   ├── share.ts                   # Compressed #import= URL hash encoder/decoder
+│   ├── sm2.ts                     # Pure SM-2 spaced repetition algorithm
+│   └── utils.ts                   # Date, streak, XP/level & ETA utilities
 ├── store/
-│   └── useStepifyStore.ts         # Zustand store with localStorage persistence & schema migration
+│   └── useStepifyStore.ts         # Zustand store with Dexie persistence & Zundo Undo/Redo
 └── types/
-    └── stepify.ts                 # Strict TypeScript interfaces for tasks, roadmaps, themes & focus state
+    └── stepify.ts                 # TypeScript types inferred from Zod schemas & core interfaces
 ```
-
----
-
-## Future Roadmap
-
-- **Cloud Sync & Auth:** Plugging a Supabase persistence adapter behind `useStepifyStore` for multi-device sync.
-- **Direct BYOK AI Generator:** In-app prompt-to-roadmap generation using user-supplied DeepSeek / OpenRouter / OpenAI keys.
-- **Public Profiles & Roadmap Gallery:** Shareable read-only progress snapshots and community roadmap templates.
 
 ---
 
