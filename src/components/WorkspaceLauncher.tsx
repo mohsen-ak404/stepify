@@ -157,6 +157,11 @@ export function WorkspaceLauncher({
                       (sum, lesson) => sum + lesson.vocabItems.length,
                       0
                     );
+                    const alreadyExists = categories.some(
+                      (c) =>
+                        c.workspaceType === 'language' &&
+                        c.name.trim().toLowerCase() === book.name.trim().toLowerCase()
+                    );
                     return (
                       <button
                         key={book.id}
@@ -164,7 +169,9 @@ export function WorkspaceLauncher({
                         onClick={() => {
                           createLanguageBook({ templateId: book.id });
                           pushToast({
-                            message: `Opened "${book.name}" in Language Studio`,
+                            message: alreadyExists
+                              ? `Switched to "${book.name}"`
+                              : `Opened "${book.name}" in Language Studio`,
                             type: 'success',
                           });
                         }}
@@ -183,6 +190,11 @@ export function WorkspaceLauncher({
                             <span className="truncate text-xs font-medium text-[var(--text-primary)]">
                               {book.name}
                             </span>
+                            {alreadyExists && (
+                              <span className="font-mono-num text-[10px] text-[var(--accent-emerald)]">
+                                Saved
+                              </span>
+                            )}
                           </div>
                           <p className="font-mono-num mt-0.5 pl-4 text-[11px] text-[var(--text-muted)]">
                             {book.lessons.length} chapters · {wordCount} words
