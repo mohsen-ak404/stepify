@@ -22,12 +22,19 @@ import type {
   ViewMode,
 } from '@/types/stepify';
 
+export interface PlannedTaskEntry {
+  roadmapId: string;
+  taskId: string;
+}
+
 export interface StepifyPersistedData {
   categories: RoadmapCategory[];
   activeCategoryId: string | null;
   viewMode: ViewMode;
   theme: ThemeMode;
   activityLog: ActivityLog;
+  dailyGoalMinutes: number;
+  plannedTasksByDate: Record<string, PlannedTaskEntry[]>;
 }
 
 export type StepifyTemporalSnapshot = Pick<
@@ -51,12 +58,14 @@ interface StepifyStore extends StepifyPersistedData {
   hasHydrated: boolean;
   _hasHydrated: boolean;
   selectedNodeId: string | null;
+  isPlannerView: boolean;
   focus: FocusState;
   toasts: ToastMessage[];
 
   setHasHydrated: (val: boolean) => void;
   setTheme: (theme: ThemeMode) => void;
   setViewMode: (mode: ViewMode) => void;
+  setPlannerView: (open: boolean) => void;
   setActiveCategory: (categoryId: string) => void;
   setSelectedNodeId: (taskId: string | null) => void;
 
@@ -126,6 +135,13 @@ interface StepifyStore extends StepifyPersistedData {
 
   // Backup portability
   replaceAllData: (data: Partial<StepifyPersistedData>) => void;
+
+  // Daily Planner & Focus Time Tracking
+  setDailyGoalMinutes: (minutes: number) => void;
+  assignTaskToDate: (date: string, roadmapId: string, taskId: string) => void;
+  removeTaskFromDate: (date: string, taskId: string) => void;
+  setPlannedTasksForDates: (updates: Record<string, PlannedTaskEntry[]>) => void;
+  logTaskMinutes: (roadmapId: string, taskId: string, minutes: number) => void;
 
   // Focus Timer
   startFocusForTask: (categoryId: string, taskId: string) => void;
@@ -249,6 +265,8 @@ function createSeedData(): StepifyPersistedData {
     viewMode: 'roadmap',
     theme: 'obsidian',
     activityLog: sampleActivity,
+    dailyGoalMinutes: 90,
+    plannedTasksByDate: {},
   };
 }
 
@@ -266,6 +284,7 @@ export const useStepifyStore = create<StepifyStore>()(
         hasHydrated: false,
         _hasHydrated: false,
         selectedNodeId: null,
+        isPlannerView: false,
         focus: {
           taskId: null,
           categoryId: null,
@@ -283,15 +302,19 @@ export const useStepifyStore = create<StepifyStore>()(
         setViewMode: (mode) =>
           set((state) => ({
             viewMode: mode,
+            isPlannerView: false,
             categories: state.categories.map((cat) =>
               cat.id === state.activeCategoryId ? { ...cat, viewMode: mode } : cat
             ),
           })),
 
+        setPlannerView: (open) => set({ isPlannerView: open }),
+
         setActiveCategory: (categoryId) =>
           set({
             activeCategoryId: categoryId,
             selectedNodeId: null,
+            isPlannerView: false,
           }),
 
         setSelectedNodeId: (taskId) => set({ selectedNodeId: taskId }),
@@ -314,6 +337,7 @@ export const useStepifyStore = create<StepifyStore>()(
             categories: [...state.categories, newCat],
             activeCategoryId: id,
             selectedNodeId: null,
+            isPlannerView: false,
           }));
           return id;
         },
@@ -413,6 +437,7 @@ export const useStepifyStore = create<StepifyStore>()(
             activeCategoryId: id,
             viewMode: 'roadmap',
             selectedNodeId: null,
+            isPlannerView: false,
           }));
           return id;
         },
@@ -453,6 +478,7 @@ export const useStepifyStore = create<StepifyStore>()(
             activeCategoryId: id,
             viewMode: 'roadmap',
             selectedNodeId: null,
+            isPlannerView: false,
           }));
           return id;
         },
@@ -1016,9 +1042,87 @@ export const useStepifyStore = create<StepifyStore>()(
               viewMode: data.viewMode || state.viewMode,
               theme: data.theme || state.theme,
               activityLog: data.activityLog || state.activityLog,
+              dailyGoalMinutes:
+                typeof data.dailyGoalMinutes === 'number' && data.dailyGoalMinutes > 0
+                  ? data.dailyGoalMinutes
+                  : state.dailyGoalMinutes,
+              plannedTasksByDate:
+                data.plannedTasksByDate && typeof data.plannedTasksByDate === 'object'
+                  ? data.plannedTasksByDate
+                  : state.plannedTasksByDate,
               selectedNodeId: null,
             };
           }),
+
+        /* ==================== DAILY PLANNER & STUDY TIME ==================== */
+
+        setDailyGoalMinutes: (minutes) => {
+          const safe = Math.max(15, Math.min(720, Math.round(minutes || 90)));
+          set({ dailyGoalMinutes: safe });
+        },
+
+        assignTaskToDate: (date, roadmapId, taskId) =>
+          set((state) => {
+            const existing = state.plannedTasksByDate[date] || [];
+            if (existing.some((e) => e.roadmapId === roadmapId && e.taskId === taskId)) {
+              return state;
+            }
+            return {
+              plannedTasksByDate: {
+                ...state.plannedTasksByDate,
+                [date]: [...existing, { roadmapId, taskId }],
+              },
+            };
+          }),
+
+        removeTaskFromDate: (date, taskId) =>
+          set((state) => {
+            const existing = state.plannedTasksByDate[date];
+            if (!existing) return state;
+            return {
+              plannedTasksByDate: {
+                ...state.plannedTasksByDate,
+                [date]: existing.filter((e) => e.taskId !== taskId),
+              },
+            };
+          }),
+
+        setPlannedTasksForDates: (updates) =>
+          set((state) => ({
+            plannedTasksByDate: {
+              ...state.plannedTasksByDate,
+              ...updates,
+            },
+          })),
+
+        logTaskMinutes: (roadmapId, taskId, minutes) => {
+          const safeMinutes = Math.max(0, Math.round(minutes));
+          if (safeMinutes <= 0) return;
+          const today = getTodayISO();
+
+          set((state) => {
+            const nextLog = { ...state.activityLog };
+            nextLog[today] = (nextLog[today] || 0) + 1;
+
+            const nextCategories = state.categories.map((cat) => {
+              if (cat.id !== roadmapId) return cat;
+              return {
+                ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((t) =>
+                  t.id === taskId
+                    ? { ...t, actualMinutes: (t.actualMinutes || 0) + safeMinutes }
+                    : t
+                ),
+              };
+            });
+
+            return {
+              categories: nextCategories,
+              activityLog: nextLog,
+            };
+          });
+        },
 
         startFocusForTask: (categoryId, taskId) =>
           set({
@@ -1128,6 +1232,8 @@ export const useStepifyStore = create<StepifyStore>()(
         viewMode: state.viewMode,
         theme: state.theme,
         activityLog: state.activityLog,
+        dailyGoalMinutes: state.dailyGoalMinutes,
+        plannedTasksByDate: state.plannedTasksByDate,
       }),
       merge: (persistedState, currentState) => {
         const persisted = (persistedState || {}) as Partial<StepifyPersistedData>;
@@ -1140,6 +1246,18 @@ export const useStepifyStore = create<StepifyStore>()(
           collapsedPhases: Array.isArray(cat.collapsedPhases) ? cat.collapsedPhases : [],
           tasks: Array.isArray(cat.tasks) ? cat.tasks.map(migrateTaskInlinePhase) : [],
         }));
+
+        const dailyGoalMinutes =
+          typeof persisted.dailyGoalMinutes === 'number' && persisted.dailyGoalMinutes > 0
+            ? persisted.dailyGoalMinutes
+            : currentState.dailyGoalMinutes;
+
+        const plannedTasksByDate =
+          persisted.plannedTasksByDate &&
+          typeof persisted.plannedTasksByDate === 'object' &&
+          !Array.isArray(persisted.plannedTasksByDate)
+            ? persisted.plannedTasksByDate
+            : currentState.plannedTasksByDate;
 
         const rawTheme = persisted.theme as string | undefined;
         let migratedTheme = currentState.theme;
@@ -1156,6 +1274,8 @@ export const useStepifyStore = create<StepifyStore>()(
         return {
           ...currentState,
           ...persisted,
+          dailyGoalMinutes,
+          plannedTasksByDate,
           theme: migratedTheme,
           categories: migratedCategories,
         };

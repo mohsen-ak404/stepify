@@ -142,6 +142,10 @@ export async function getStudySessions(roadmapId?: string): Promise<StudySession
   }
 }
 
+export async function getAllStudySessions(roadmapId?: string): Promise<StudySession[]> {
+  return getStudySessions(roadmapId);
+}
+
 export async function addQuizResult(result: QuizResult): Promise<void> {
   if (!db) return;
   try {
@@ -149,6 +153,10 @@ export async function addQuizResult(result: QuizResult): Promise<void> {
   } catch (err) {
     console.warn('[StepifyDB] Failed to save quiz result:', err);
   }
+}
+
+export async function getAllQuizResults(roadmapId?: string): Promise<QuizResult[]> {
+  return getQuizResults(roadmapId);
 }
 
 export async function getQuizResults(

@@ -3,6 +3,7 @@
 import confetti from 'canvas-confetti';
 import {
   BarChart3,
+  CalendarDays,
   Check,
   ChevronRight,
   Copy,
@@ -21,6 +22,7 @@ import { AiImportModal } from '@/components/AiImportModal';
 import { AnalyticsDashboard } from '@/components/AnalyticsDashboard';
 import { CategoryModal } from '@/components/CategoryModal';
 import { CommandPalette } from '@/components/CommandPalette';
+import { DailyPlannerView } from '@/components/DailyPlannerView';
 import { FocusWidget } from '@/components/FocusWidget';
 import { ListView } from '@/components/ListView';
 import { NodeDrawer } from '@/components/NodeDrawer';
@@ -53,9 +55,11 @@ export function StepifyApp() {
   const categories = useStepifyStore((s) => s.categories);
   const activeCategoryId = useStepifyStore((s) => s.activeCategoryId);
   const globalViewMode = useStepifyStore((s) => s.viewMode);
+  const isPlannerView = useStepifyStore((s) => s.isPlannerView);
   const theme = useStepifyStore((s) => s.theme);
 
   const setViewMode = useStepifyStore((s) => s.setViewMode);
+  const setPlannerView = useStepifyStore((s) => s.setPlannerView);
   const importSharedRoadmap = useStepifyStore((s) => s.importSharedRoadmap);
   const pushToast = useStepifyStore((s) => s.pushToast);
 
@@ -245,13 +249,13 @@ export function StepifyApp() {
               <span className="hidden text-[var(--text-muted)] sm:inline">Stepify</span>
               <ChevronRight className="hidden h-3.5 w-3.5 text-[var(--text-muted)] sm:inline" />
               <span className="truncate font-medium text-[var(--text-primary)]" dir="auto">
-                {activeCategory?.name || 'Workspace'}
+                {isPlannerView ? 'Daily Planner' : activeCategory?.name || 'Workspace'}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Segmented 3-Way View Switcher */}
+            {/* Segmented Workspace & Planner Switcher */}
             <div
               className="inline-flex items-center rounded-lg p-0.5"
               style={{
@@ -266,21 +270,29 @@ export function StepifyApp() {
                   { id: 'roadmap', label: 'Roadmap', Icon: GitBranch },
                   { id: 'list', label: 'List', Icon: ListTodo },
                   { id: 'analytics', label: 'Analytics', Icon: BarChart3 },
+                  { id: 'planner', label: 'Planner', Icon: CalendarDays },
                 ] as const
               ).map(({ id, label, Icon }) => {
-                const active = currentView === id;
+                const active =
+                  id === 'planner' ? isPlannerView : !isPlannerView && currentView === id;
                 return (
                   <button
                     key={id}
                     type="button"
-                    onClick={() => setViewMode(id)}
+                    onClick={() => {
+                      if (id === 'planner') {
+                        setPlannerView(true);
+                      } else {
+                        setViewMode(id);
+                      }
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
                     style={{
                       backgroundColor: active ? 'var(--bg-surface-hover)' : 'transparent',
                       color: active ? 'var(--text-primary)' : 'var(--text-muted)',
                     }}
                     aria-pressed={active}
-                    title={`${label} View`}
+                    title={id === 'planner' ? 'Daily Planner' : `${label} View`}
                   >
                     <Icon className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">{label}</span>
@@ -319,7 +331,7 @@ export function StepifyApp() {
               </button>
             </div>
 
-            {activeCategory && (
+            {activeCategory && !isPlannerView && (
               <>
                 <button
                   type="button"
@@ -403,7 +415,7 @@ export function StepifyApp() {
         )}
 
         {/* Active Roadmap Flush Sub-Header Strip */}
-        {activeCategory && (
+        {activeCategory && !isPlannerView && (
           <div
             className="relative flex shrink-0 items-center justify-between gap-4 px-4 py-3 sm:px-5"
             style={{
@@ -476,7 +488,13 @@ export function StepifyApp() {
         )}
 
         {/* Workspace Area */}
-        {!activeCategory ? (
+        {isPlannerView ? (
+          <main className="flex-1 overflow-y-auto px-4 py-6 pb-24 sm:px-6">
+            <div className="mx-auto max-w-5xl">
+              <DailyPlannerView />
+            </div>
+          </main>
+        ) : !activeCategory ? (
           <main className="flex flex-1 items-center justify-center p-6">
             <div className="flex max-w-sm flex-col items-center gap-3 text-center">
               <Sparkles className="h-6 w-6 text-[var(--text-muted)]" />

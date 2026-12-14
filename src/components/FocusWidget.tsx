@@ -1,8 +1,10 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Check, Pause, Play, RotateCcw, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Bell, Check, Pause, Play, RotateCcw, Save, X } from 'lucide-react';
+import { useCallback, useEffect, useRef } from 'react';
+import { addStudySession } from '@/lib/db';
+import { generateId } from '@/lib/utils';
 import { useStepifyStore } from '@/store/useStepifyStore';
 
 function playCompletionChime(ctxRef: React.MutableRefObject<AudioContext | null>) {
@@ -40,6 +42,7 @@ function playCompletionChime(ctxRef: React.MutableRefObject<AudioContext | null>
 
 export function FocusWidget() {
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const sessionStartedAtRef = useRef<number | null>(null);
 
   const focus = useStepifyStore((s) => s.focus);
   const categories = useStepifyStore((s) => s.categories);
@@ -49,20 +52,61 @@ export function FocusWidget() {
   const resetFocusTimer = useStepifyStore((s) => s.resetFocusTimer);
   const closeFocus = useStepifyStore((s) => s.closeFocus);
   const toggleTask = useStepifyStore((s) => s.toggleTask);
+  const logTaskMinutes = useStepifyStore((s) => s.logTaskMinutes);
   const pushToast = useStepifyStore((s) => s.pushToast);
 
   const category = categories.find((c) => c.id === focus.categoryId) || null;
   const task = category?.tasks.find((t) => t.id === focus.taskId) || null;
+
+  const persistSession = useCallback(
+    (durationMinutes: number, mode: 'focus' | 'break', roadmapId: string, taskId: string) => {
+      const safeMins = Math.max(1, Math.round(durationMinutes));
+      const endedAt = Date.now();
+      const startedAt = sessionStartedAtRef.current ?? Math.max(0, endedAt - safeMins * 60_000);
+      sessionStartedAtRef.current = null;
+
+      void addStudySession({
+        id: generateId('sess'),
+        roadmapId,
+        taskId,
+        startedAt,
+        endedAt,
+        durationMinutes: safeMins,
+        mode,
+      });
+
+      if (mode === 'focus') {
+        logTaskMinutes(roadmapId, taskId, safeMins);
+      }
+    },
+    [logTaskMinutes]
+  );
+
+  // Reset session start marker when switching tasks or modes cleanly
+  useEffect(() => {
+    sessionStartedAtRef.current = null;
+  }, [focus.taskId, focus.categoryId, focus.mode]);
+
+  useEffect(() => {
+    if (focus.isRunning && sessionStartedAtRef.current === null) {
+      sessionStartedAtRef.current = Date.now();
+    }
+  }, [focus.isRunning]);
 
   useEffect(() => {
     if (!focus.isRunning) return;
     const interval = setInterval(() => {
       const completedNow = tickFocusTimer();
       if (completedNow) {
+        const completedMinutes = Math.max(1, Math.round(focus.durationSec / 60));
+        if (category && task) {
+          persistSession(completedMinutes, focus.mode, category.id, task.id);
+        }
+
         playCompletionChime(audioCtxRef);
         const msg =
           focus.mode === 'focus'
-            ? 'Focus session complete! Take a 5-minute break.'
+            ? `Focus session complete (${completedMinutes}m logged)! Take a 5-minute break.`
             : 'Break finished! Ready for the next focus sprint.';
         pushToast({ message: msg, type: 'success' });
 
@@ -76,13 +120,25 @@ export function FocusWidget() {
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [focus.isRunning, focus.mode, tickFocusTimer, pushToast]);
+  }, [
+    focus.isRunning,
+    focus.mode,
+    focus.durationSec,
+    category,
+    task,
+    tickFocusTimer,
+    persistSession,
+    pushToast,
+  ]);
 
   const mins = String(Math.floor(focus.remainingSec / 60)).padStart(2, '0');
   const secs = String(focus.remainingSec % 60).padStart(2, '0');
+  const elapsedSec = Math.max(0, focus.durationSec - focus.remainingSec);
+  const elapsedMinutes = Math.floor(elapsedSec / 60);
+  const canManualSave = focus.mode === 'focus' && elapsedMinutes >= 1;
   const elapsedPct =
     focus.durationSec > 0
-      ? Math.min(100, Math.max(0, ((focus.durationSec - focus.remainingSec) / focus.durationSec) * 100))
+      ? Math.min(100, Math.max(0, (elapsedSec / focus.durationSec) * 100))
       : 0;
 
   const requestNotifications = async () => {
@@ -151,7 +207,10 @@ export function FocusWidget() {
               </button>
               <button
                 type="button"
-                onClick={closeFocus}
+                onClick={() => {
+                  sessionStartedAtRef.current = null;
+                  closeFocus();
+                }}
                 className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
                 aria-label="Close focus timer"
               >
@@ -195,7 +254,10 @@ export function FocusWidget() {
               </button>
               <button
                 type="button"
-                onClick={resetFocusTimer}
+                onClick={() => {
+                  sessionStartedAtRef.current = null;
+                  resetFocusTimer();
+                }}
                 className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
                 title="Reset timer"
                 aria-label="Reset timer"
@@ -215,23 +277,49 @@ export function FocusWidget() {
             />
           </div>
 
-          <button
-            type="button"
-            disabled={task.completed}
-            onClick={() => {
-              toggleTask(category.id, task.id);
-              pushToast({ message: 'Task completed!', type: 'success' });
-            }}
-            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors disabled:opacity-45"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-hairline)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <Check className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-            <span>{task.completed ? 'Completed' : 'Mark Done'}</span>
-          </button>
+          <div className="mt-3 flex items-center gap-1.5">
+            {canManualSave && (
+              <button
+                type="button"
+                onClick={() => {
+                  persistSession(elapsedMinutes, 'focus', category.id, task.id);
+                  resetFocusTimer();
+                  pushToast({
+                    message: `Saved ${elapsedMinutes}m focus session`,
+                    type: 'success',
+                  });
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-subtle)]"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-hairline)',
+                  color: 'var(--text-primary)',
+                }}
+                title={`Log ${elapsedMinutes}m focus session to study history`}
+              >
+                <Save className="h-3.5 w-3.5 text-[var(--accent-amber)]" />
+                <span className="font-mono-num">Save {elapsedMinutes}m</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={task.completed}
+              onClick={() => {
+                toggleTask(category.id, task.id);
+                pushToast({ message: 'Task completed!', type: 'success' });
+              }}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors disabled:opacity-45"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-hairline)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Check className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+              <span>{task.completed ? 'Completed' : 'Mark Done'}</span>
+            </button>
+          </div>
         </motion.aside>
       )}
     </AnimatePresence>
