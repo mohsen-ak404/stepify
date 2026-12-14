@@ -16,6 +16,14 @@ export const DifficultySchema = z.enum(['easy', 'medium', 'hard']);
 
 export const ViewModeSchema = z.enum(['roadmap', 'list', 'analytics']);
 
+export const WorkspaceTypeSchema = z.enum(['roadmap', 'language']);
+
+export const TargetLanguageSchema = z.enum(['en', 'de', 'other']);
+
+export const LanguageLevelSchema = z.enum(['A1', 'A2', 'B1', 'B2', 'C1']);
+
+export const VocabArticleSchema = z.enum(['der', 'die', 'das', '']);
+
 export const ReviewIntervalSchema = z.union([z.literal(3), z.literal(7)]);
 
 export const ResourceTypeSchema = z.enum([
@@ -70,6 +78,25 @@ export const SpacedRepetitionSchema = z.object({
   nextReviewDate: z.string().optional(),
 });
 
+export const VocabItemSchema = z.object({
+  id: z.string().min(1),
+  word: z.string().min(1),
+  article: VocabArticleSchema.optional(),
+  meaning: z.string().min(1),
+  example: z.string().optional(),
+  collocations: z.array(z.string()).optional(),
+  emoji: z.string().optional(),
+  level: LanguageLevelSchema.optional(),
+  mastered: z.boolean().optional(),
+});
+
+export const LanguageMetaSchema = z.object({
+  targetLanguage: TargetLanguageSchema,
+  level: LanguageLevelSchema,
+  bookTitle: z.string().optional(),
+  description: z.string().optional(),
+});
+
 /* ==================== CORE ENTITIES ==================== */
 
 export const TaskSchema = z.object({
@@ -95,6 +122,11 @@ export const TaskSchema = z.object({
   resources: z.array(ResourceSchema).default([]),
   actualMinutes: z.number().nonnegative().optional(),
   reviewData: SpacedRepetitionSchema.optional(),
+
+  // Stepify v3 optional language extensions
+  vocabItems: z.array(VocabItemSchema).optional(),
+  grammarSummary: z.string().optional(),
+  readingPassage: z.string().optional(),
 });
 
 export const StudySessionSchema = z.object({
@@ -158,6 +190,10 @@ export const RoadmapSchema = z.object({
   description: z.string().optional(),
   category: RoadmapDomainCategorySchema.optional(),
   updatedAt: z.number().optional(),
+
+  // Stepify v3 optional language extensions
+  workspaceType: WorkspaceTypeSchema.optional(),
+  languageMeta: LanguageMetaSchema.optional(),
 });
 
 /* ==================== IMPORT VALIDATION ==================== */

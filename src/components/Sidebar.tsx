@@ -7,6 +7,7 @@ import {
   Compass,
   Download,
   Flame,
+  Home,
   KeyRound,
   Pencil,
   Plus,
@@ -71,6 +72,7 @@ export function Sidebar({
 
   const setActiveCategory = useStepifyStore((s) => s.setActiveCategory);
   const setPlannerView = useStepifyStore((s) => s.setPlannerView);
+  const setShowLauncher = useStepifyStore((s) => s.setShowLauncher);
   const deleteCategory = useStepifyStore((s) => s.deleteCategory);
   const setTheme = useStepifyStore((s) => s.setTheme);
   const markReviewed = useStepifyStore((s) => s.markReviewed);
@@ -207,8 +209,20 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Daily Planner Primary Tab */}
-        <div className="px-2 pt-2">
+        {/* Launcher & Daily Planner Navigation */}
+        <div className="space-y-0.5 px-2 pt-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowLauncher(true);
+              onCloseMobile();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+          >
+            <Home className="h-3.5 w-3.5 shrink-0" />
+            <span>Home / Switch Mode</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -306,6 +320,14 @@ export function Sidebar({
                   >
                     {cat.name}
                   </span>
+                  {cat.workspaceType === 'language' && (
+                    <span
+                      className="font-mono-num shrink-0 rounded px-1 py-0.5 text-[9px] font-medium uppercase text-[var(--text-muted)]"
+                      style={{ border: '1px solid var(--border-hairline)' }}
+                    >
+                      {cat.languageMeta?.targetLanguage || 'lang'}
+                    </span>
+                  )}
                   <span
                     className="font-mono-num shrink-0 text-[11px]"
                     style={{

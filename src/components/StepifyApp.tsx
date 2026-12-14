@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Copy,
   GitBranch,
+  Languages,
   ListTodo,
   Menu,
   Pencil,
@@ -24,12 +25,14 @@ import { CategoryModal } from '@/components/CategoryModal';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DailyPlannerView } from '@/components/DailyPlannerView';
 import { FocusWidget } from '@/components/FocusWidget';
+import { LanguageStudioView } from '@/components/LanguageStudioView';
 import { ListView } from '@/components/ListView';
 import { NodeDrawer } from '@/components/NodeDrawer';
 import { RoadmapCanvas } from '@/components/RoadmapCanvas';
 import { Sidebar } from '@/components/Sidebar';
 import { TemplatesModal } from '@/components/TemplatesModal';
 import { ToastContainer } from '@/components/ToastContainer';
+import { WorkspaceLauncher } from '@/components/WorkspaceLauncher';
 import {
   decodeRoadmapFromShareHash,
   encodeRoadmapToShareHash,
@@ -56,10 +59,12 @@ export function StepifyApp() {
   const activeCategoryId = useStepifyStore((s) => s.activeCategoryId);
   const globalViewMode = useStepifyStore((s) => s.viewMode);
   const isPlannerView = useStepifyStore((s) => s.isPlannerView);
+  const showLauncher = useStepifyStore((s) => s.showLauncher);
   const theme = useStepifyStore((s) => s.theme);
 
   const setViewMode = useStepifyStore((s) => s.setViewMode);
   const setPlannerView = useStepifyStore((s) => s.setPlannerView);
+  const setShowLauncher = useStepifyStore((s) => s.setShowLauncher);
   const importSharedRoadmap = useStepifyStore((s) => s.importSharedRoadmap);
   const pushToast = useStepifyStore((s) => s.pushToast);
 
@@ -69,6 +74,7 @@ export function StepifyApp() {
   const redo = useStore(useStepifyStore.temporal, (s) => s.redo);
 
   const activeCategory = categories.find((c) => c.id === activeCategoryId) || null;
+  const isLanguageBook = activeCategory?.workspaceType === 'language';
   const currentView: ViewMode = activeCategory?.viewMode || globalViewMode || 'roadmap';
 
   const prevCompletionRef = useRef<{ catId: string | null; isComplete: boolean }>({
@@ -92,11 +98,12 @@ export function StepifyApp() {
         const decoded = await decodeRoadmapFromShareHash(window.location.hash);
         if (decoded) {
           setPendingShare(decoded);
+          setShowLauncher(false);
         }
       }
     };
     void checkHash();
-  }, [mounted, hasHydrated]);
+  }, [mounted, hasHydrated, setShowLauncher]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -206,10 +213,17 @@ export function StepifyApp() {
   const pct = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
   return (
-    <div
-      className="relative flex h-screen w-full overflow-hidden"
-      style={{ backgroundColor: 'var(--bg-canvas)' }}
-    >
+    <>
+      {showLauncher ? (
+        <WorkspaceLauncher
+          onOpenTemplates={() => setTemplatesModalOpen(true)}
+          onOpenAiImport={() => setAiModalOpen(true)}
+        />
+      ) : (
+        <div
+          className="relative flex h-screen w-full overflow-hidden"
+          style={{ backgroundColor: 'var(--bg-canvas)' }}
+        >
       <Sidebar
         isOpen={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
@@ -266,15 +280,25 @@ export function StepifyApp() {
               aria-label="Workspace View Switcher"
             >
               {(
-                [
-                  { id: 'roadmap', label: 'Roadmap', Icon: GitBranch },
-                  { id: 'list', label: 'List', Icon: ListTodo },
-                  { id: 'analytics', label: 'Analytics', Icon: BarChart3 },
-                  { id: 'planner', label: 'Planner', Icon: CalendarDays },
-                ] as const
+                isLanguageBook
+                  ? ([
+                      { id: 'roadmap', label: 'Studio', Icon: Languages },
+                      { id: 'analytics', label: 'Analytics', Icon: BarChart3 },
+                      { id: 'planner', label: 'Planner', Icon: CalendarDays },
+                    ] as const)
+                  : ([
+                      { id: 'roadmap', label: 'Roadmap', Icon: GitBranch },
+                      { id: 'list', label: 'List', Icon: ListTodo },
+                      { id: 'analytics', label: 'Analytics', Icon: BarChart3 },
+                      { id: 'planner', label: 'Planner', Icon: CalendarDays },
+                    ] as const)
               ).map(({ id, label, Icon }) => {
                 const active =
-                  id === 'planner' ? isPlannerView : !isPlannerView && currentView === id;
+                  id === 'planner'
+                    ? isPlannerView
+                    : isLanguageBook && id === 'roadmap'
+                      ? !isPlannerView && currentView !== 'analytics'
+                      : !isPlannerView && currentView === id;
                 return (
                   <button
                     key={id}
@@ -292,7 +316,13 @@ export function StepifyApp() {
                       color: active ? 'var(--text-primary)' : 'var(--text-muted)',
                     }}
                     aria-pressed={active}
-                    title={id === 'planner' ? 'Daily Planner' : `${label} View`}
+                    title={
+                      id === 'planner'
+                        ? 'Daily Planner'
+                        : isLanguageBook && id === 'roadmap'
+                          ? 'Language Studio'
+                          : `${label} View`
+                    }
                   >
                     <Icon className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">{label}</span>
@@ -331,7 +361,7 @@ export function StepifyApp() {
               </button>
             </div>
 
-            {activeCategory && !isPlannerView && (
+            {activeCategory && !isPlannerView && !isLanguageBook && (
               <>
                 <button
                   type="button"
@@ -415,7 +445,7 @@ export function StepifyApp() {
         )}
 
         {/* Active Roadmap Flush Sub-Header Strip */}
-        {activeCategory && !isPlannerView && (
+        {activeCategory && !isPlannerView && !isLanguageBook && (
           <div
             className="relative flex shrink-0 items-center justify-between gap-4 px-4 py-3 sm:px-5"
             style={{
@@ -529,6 +559,8 @@ export function StepifyApp() {
               </div>
             </div>
           </main>
+        ) : isLanguageBook && currentView !== 'analytics' ? (
+          <LanguageStudioView book={activeCategory} />
         ) : currentView === 'roadmap' ? (
           /* Full-Bleed Edge-to-Edge Roadmap Canvas */
           <main className="relative min-h-0 flex-1">
@@ -554,6 +586,8 @@ export function StepifyApp() {
           </main>
         )}
       </div>
+        </div>
+      )}
 
       {/* Global Widgets & Modals */}
       <FocusWidget />
@@ -583,6 +617,6 @@ export function StepifyApp() {
       />
 
       <ToastContainer />
-    </div>
+    </>
   );
 }
