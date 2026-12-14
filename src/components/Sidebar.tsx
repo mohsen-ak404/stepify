@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ArrowLeftRight,
   CalendarDays,
   CheckSquare,
   Compass,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AiSettingsModal } from '@/components/AiSettingsModal';
+import { ImportExportModal } from '@/components/ImportExportModal';
 import { ReviewSessionModal } from '@/components/ReviewSessionModal';
 import { AI_CONFIG_CHANGE_EVENT, hasAiKey } from '@/lib/aiConfig';
 import { getDueReviewItems } from '@/lib/sm2';
@@ -49,6 +51,7 @@ export function Sidebar({
 }: SidebarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [importExportOpen, setImportExportOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [aiConfigured, setAiConfigured] = useState(false);
 
@@ -411,6 +414,28 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => {
+              setImportExportOpen(true);
+              onCloseMobile();
+            }}
+            className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-subtle)]"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-hairline)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <span className="flex items-center gap-2">
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              <span>Import / Export</span>
+            </span>
+            <span className="font-mono-num text-[10px] text-[var(--text-muted)]">
+              MD · CSV · PDF
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setAiSettingsOpen(true);
               onCloseMobile();
             }}
@@ -506,6 +531,11 @@ export function Sidebar({
           </div>
         </div>
       </aside>
+
+      <ImportExportModal
+        isOpen={importExportOpen}
+        onClose={() => setImportExportOpen(false)}
+      />
 
       <AiSettingsModal
         isOpen={aiSettingsOpen}
