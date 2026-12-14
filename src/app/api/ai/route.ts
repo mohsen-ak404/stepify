@@ -66,7 +66,8 @@ function resolveBaseUrl(raw?: unknown): string | null {
 }
 
 function stripJsonCodeFences(rawText: string): string {
-  let cleaned = rawText.trim();
+  // Remove inline <think>...</think> blocks produced by reasoning models before extracting JSON
+  let cleaned = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch && fenceMatch[1]) {
     cleaned = fenceMatch[1].trim();
@@ -97,6 +98,22 @@ function mapUpstreamStatus(status: number, rawDetail?: string): { status: number
   };
 }
 
+function extractMessageText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && 'text' in part && typeof part.text === 'string') {
+          return part.text;
+        }
+        return '';
+      })
+      .join('');
+  }
+  return '';
+}
+
 async function callChatCompletions(params: {
   baseUrl: string;
   apiKey: string;
@@ -105,6 +122,7 @@ async function callChatCompletions(params: {
   maxTokens?: number;
   temperature?: number;
   timeoutMs: number;
+  allowReasoningFallback?: boolean;
 }): Promise<
   | { ok: true; content: string }
   | { ok: false; status: number; error: string }
@@ -112,13 +130,22 @@ async function callChatCompletions(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), params.timeoutMs);
 
+  const isOpenRouter = params.baseUrl.toLowerCase().includes('openrouter.ai');
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${params.apiKey}`,
+    ...(isOpenRouter
+      ? {
+          'HTTP-Referer': 'https://stepify-seven.vercel.app',
+          'X-Title': 'Stepify',
+        }
+      : {}),
+  };
+
   try {
     const response = await fetch(`${params.baseUrl}/chat/completions`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${params.apiKey}`,
-      },
+      headers,
       body: JSON.stringify({
         model: params.model,
         messages: params.messages,
@@ -150,18 +177,54 @@ async function callChatCompletions(params: {
     }
 
     const json = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
+      choices?: Array<{
+        finish_reason?: string | null;
+        message?: {
+          content?: unknown;
+          reasoning?: string | null;
+          reasoning_content?: string | null;
+        };
+      }>;
     };
-    const content = json?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string' || !content.trim()) {
+
+    const choice = json?.choices?.[0];
+    const msg = choice?.message;
+    const textContent = extractMessageText(msg?.content).trim();
+    const reasoningText = (
+      (typeof msg?.reasoning === 'string' && msg.reasoning) ||
+      (typeof msg?.reasoning_content === 'string' && msg.reasoning_content) ||
+      ''
+    ).trim();
+
+    if (params.allowReasoningFallback) {
+      if (textContent || reasoningText || choice) {
+        return { ok: true, content: textContent || reasoningText || 'OK' };
+      }
+    }
+
+    if (textContent) {
+      return { ok: true, content: textContent };
+    }
+
+    // If reasoning model ran out of tokens or embedded JSON in reasoning output
+    if (reasoningText && reasoningText.includes('{')) {
+      return { ok: true, content: reasoningText };
+    }
+
+    if (choice?.finish_reason === 'length') {
       return {
         ok: false,
         status: 502,
-        error: 'AI provider returned an empty response.',
+        error:
+          'AI model exhausted tokens while reasoning before outputting content. Try again or pick a faster model in AI Settings.',
       };
     }
 
-    return { ok: true, content };
+    return {
+      ok: false,
+      status: 502,
+      error: 'AI provider returned an empty response.',
+    };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       return {
@@ -236,9 +299,10 @@ export async function POST(req: NextRequest) {
       apiKey: resolvedApiKey,
       model: resolvedModel,
       messages: [{ role: 'user', content: 'Reply with OK.' }],
-      maxTokens: 10,
+      maxTokens: 128,
       temperature: 0,
       timeoutMs: 15_000,
+      allowReasoningFallback: true,
     });
 
     if (!ping.ok) {
@@ -319,9 +383,9 @@ export async function POST(req: NextRequest) {
         { role: 'system', content: quizSystemPrompt },
         { role: 'user', content: quizUserPrompt },
       ],
-      maxTokens: 2400,
+      maxTokens: 4096,
       temperature: 0.3,
-      timeoutMs: 45_000,
+      timeoutMs: 60_000,
     });
 
     if (!quizCompletion.ok) {
@@ -452,9 +516,9 @@ export async function POST(req: NextRequest) {
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
     ],
-    maxTokens: 3200,
+    maxTokens: 4096,
     temperature: 0.35,
-    timeoutMs: 45_000,
+    timeoutMs: 60_000,
   });
 
   if (!completion.ok) {
