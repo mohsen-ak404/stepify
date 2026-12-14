@@ -65,19 +65,172 @@ function resolveBaseUrl(raw?: unknown): string | null {
   }
 }
 
-function stripJsonCodeFences(rawText: string): string {
-  let cleaned = rawText.trim();
-  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenceMatch && fenceMatch[1]) {
-    cleaned = fenceMatch[1].trim();
+function stripTrailingCommas(jsonText: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < jsonText.length; i += 1) {
+    const ch = jsonText[i];
+
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < jsonText.length && /\s/.test(jsonText[j])) {
+        j += 1;
+      }
+      const next = jsonText[j];
+      if (next === '}' || next === ']') {
+        continue;
+      }
+    }
+
+    out += ch;
   }
 
-  const firstBrace = cleaned.indexOf('{');
-  const lastBrace = cleaned.lastIndexOf('}');
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+  return out;
+}
+
+function extractJsonObject(rawText: string): string {
+  // Remove <think>...</think> blocks produced by reasoning models before locating JSON
+  let cleaned = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+
+  // Drop orphan reasoning prefix if a model omitted the opening <think> tag
+  if (!/<think>/i.test(cleaned)) {
+    const closeThinkIdx = cleaned.search(/<\/think>/i);
+    if (closeThinkIdx !== -1) {
+      cleaned = cleaned.slice(closeThinkIdx + '</think>'.length).trim();
+    }
   }
-  return cleaned;
+
+  const firstBraceIdx = cleaned.indexOf('{');
+  const fencedStart = cleaned.match(/```(?:json)?\s*\{/i);
+  const fencedBraceIdx =
+    fencedStart && fencedStart.index !== undefined
+      ? fencedStart.index + fencedStart[0].lastIndexOf('{')
+      : -1;
+
+  // If the text starts with raw JSON, do not jump into code fences inside JSON string literals
+  const start = cleaned.startsWith('{')
+    ? 0
+    : fencedBraceIdx !== -1
+      ? fencedBraceIdx
+      : firstBraceIdx;
+
+  if (start === -1) {
+    return cleaned
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+  }
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+
+    if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return cleaned.slice(start, i + 1);
+      }
+    }
+  }
+
+  return cleaned.slice(start).replace(/\s*```$/i, '').trim();
+}
+
+function parseAiJsonObject(
+  rawText: string,
+  finishReason?: string | null
+): { ok: true; data: Record<string, unknown> } | { ok: false; error: string } {
+  const extracted = extractJsonObject(rawText);
+
+  try {
+    const parsed: unknown = JSON.parse(extracted);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { ok: true, data: parsed as Record<string, unknown> };
+    }
+    return {
+      ok: false,
+      error:
+        'JSON parse error: expected a top-level JSON object. Try regenerating or switching models.',
+    };
+  } catch (firstErr) {
+    try {
+      const parsed: unknown = JSON.parse(stripTrailingCommas(extracted));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return { ok: true, data: parsed as Record<string, unknown> };
+      }
+      return {
+        ok: false,
+        error:
+          'JSON parse error: expected a top-level JSON object. Try regenerating or switching models.',
+      };
+    } catch (secondErr) {
+      if (finishReason === 'length') {
+        return {
+          ok: false,
+          error:
+            'Truncated output (finish_reason: length): the AI model hit the token limit before finishing valid JSON. Try regenerating or switching models.',
+        };
+      }
+      const parseDetail =
+        (secondErr instanceof Error ? secondErr.message : '') ||
+        (firstErr instanceof Error ? firstErr.message : '') ||
+        'Invalid JSON syntax';
+      return {
+        ok: false,
+        error: `JSON parse error: ${parseDetail}. Try regenerating or switching models.`,
+      };
+    }
+  }
+}
+
+function formatZodValidationError(error: z.ZodError, contextLabel: string): string {
+  const first = error.issues[0];
+  if (!first) {
+    return `Zod validation error (${contextLabel}): AI response did not match expected schema. Try regenerating.`;
+  }
+  const path = first.path.length > 0 ? first.path.join('.') : 'root';
+  return `Zod validation error (${contextLabel}) at ${path}: ${first.message}. Try regenerating.`;
 }
 
 function mapUpstreamStatus(status: number, rawDetail?: string): { status: number; message: string } {
@@ -97,6 +250,22 @@ function mapUpstreamStatus(status: number, rawDetail?: string): { status: number
   };
 }
 
+function extractMessageText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && 'text' in part && typeof part.text === 'string') {
+          return part.text;
+        }
+        return '';
+      })
+      .join('');
+  }
+  return '';
+}
+
 async function callChatCompletions(params: {
   baseUrl: string;
   apiKey: string;
@@ -105,55 +274,136 @@ async function callChatCompletions(params: {
   maxTokens?: number;
   temperature?: number;
   timeoutMs: number;
+  allowReasoningFallback?: boolean;
+  enforceJson?: boolean;
 }): Promise<
-  | { ok: true; content: string }
+  | { ok: true; content: string; finishReason?: string | null }
   | { ok: false; status: number; error: string }
 > {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), params.timeoutMs);
 
+  const isOpenRouter = params.baseUrl.toLowerCase().includes('openrouter.ai');
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${params.apiKey}`,
+    ...(isOpenRouter
+      ? {
+          'HTTP-Referer': 'https://stepify-seven.vercel.app',
+          'X-Title': 'Stepify',
+        }
+      : {}),
+  };
+
   try {
-    const response = await fetch(`${params.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${params.apiKey}`,
-      },
-      body: JSON.stringify({
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const useJsonFormat = Boolean(params.enforceJson) && attempt === 0;
+      const requestBody: Record<string, unknown> = {
         model: params.model,
         messages: params.messages,
         max_tokens: params.maxTokens,
         temperature: params.temperature ?? 0.3,
-      }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      let detail = '';
-      try {
-        const errJson = (await response.json()) as {
-          error?: { message?: string } | string;
-          message?: string;
-        };
-        if (typeof errJson?.error === 'string') {
-          detail = errJson.error;
-        } else if (errJson?.error && typeof errJson.error.message === 'string') {
-          detail = errJson.error.message;
-        } else if (typeof errJson?.message === 'string') {
-          detail = errJson.message;
-        }
-      } catch {
-        // Ignore body parse errors on error responses
+      };
+      if (useJsonFormat) {
+        requestBody.response_format = { type: 'json_object' };
       }
-      const mapped = mapUpstreamStatus(response.status, detail);
-      return { ok: false, status: mapped.status, error: mapped.message };
-    }
 
-    const json = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
-    };
-    const content = json?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string' || !content.trim()) {
+      const response = await fetch(`${params.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(requestBody),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const rawErrText = await response.text();
+          if (rawErrText) {
+            try {
+              const errJson = JSON.parse(rawErrText) as {
+                error?: { message?: string } | string;
+                message?: string;
+              };
+              if (typeof errJson?.error === 'string') {
+                detail = errJson.error;
+              } else if (errJson?.error && typeof errJson.error.message === 'string') {
+                detail = errJson.error.message;
+              } else if (typeof errJson?.message === 'string') {
+                detail = errJson.message;
+              } else {
+                detail = rawErrText;
+              }
+            } catch {
+              detail = rawErrText;
+            }
+          }
+        } catch {
+          // Ignore body read errors on error responses
+        }
+
+        // Retry once without response_format if the provider rejects json_object
+        if (
+          response.status === 400 &&
+          useJsonFormat &&
+          /response_format|json_object/i.test(detail)
+        ) {
+          continue;
+        }
+
+        const mapped = mapUpstreamStatus(response.status, detail);
+        return { ok: false, status: mapped.status, error: mapped.message };
+      }
+
+      const json = (await response.json()) as {
+        choices?: Array<{
+          finish_reason?: string | null;
+          message?: {
+            content?: unknown;
+            reasoning?: string | null;
+            reasoning_content?: string | null;
+          };
+        }>;
+      };
+
+      const choice = json?.choices?.[0];
+      const finishReason = choice?.finish_reason ?? null;
+      const msg = choice?.message;
+      const textContent = extractMessageText(msg?.content).trim();
+      const reasoningText = (
+        (typeof msg?.reasoning === 'string' && msg.reasoning) ||
+        (typeof msg?.reasoning_content === 'string' && msg.reasoning_content) ||
+        ''
+      ).trim();
+
+      if (params.allowReasoningFallback) {
+        if (textContent || reasoningText || choice) {
+          return {
+            ok: true,
+            content: textContent || reasoningText || 'OK',
+            finishReason,
+          };
+        }
+      }
+
+      if (textContent) {
+        return { ok: true, content: textContent, finishReason };
+      }
+
+      // If reasoning model ran out of tokens or embedded JSON in reasoning output
+      if (reasoningText && reasoningText.includes('{')) {
+        return { ok: true, content: reasoningText, finishReason };
+      }
+
+      if (finishReason === 'length') {
+        return {
+          ok: false,
+          status: 502,
+          error:
+            'Truncated output (finish_reason: length): AI model exhausted tokens while reasoning before outputting content. Try again or pick a faster model in AI Settings.',
+        };
+      }
+
       return {
         ok: false,
         status: 502,
@@ -161,7 +411,11 @@ async function callChatCompletions(params: {
       };
     }
 
-    return { ok: true, content };
+    return {
+      ok: false,
+      status: 502,
+      error: 'AI provider request failed after retry.',
+    };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       return {
@@ -236,9 +490,10 @@ export async function POST(req: NextRequest) {
       apiKey: resolvedApiKey,
       model: resolvedModel,
       messages: [{ role: 'user', content: 'Reply with OK.' }],
-      maxTokens: 10,
+      maxTokens: 128,
       temperature: 0,
       timeoutMs: 15_000,
+      allowReasoningFallback: true,
     });
 
     if (!ping.ok) {
@@ -319,9 +574,10 @@ export async function POST(req: NextRequest) {
         { role: 'system', content: quizSystemPrompt },
         { role: 'user', content: quizUserPrompt },
       ],
-      maxTokens: 2400,
+      maxTokens: 4096,
       temperature: 0.3,
-      timeoutMs: 45_000,
+      timeoutMs: 60_000,
+      enforceJson: true,
     });
 
     if (!quizCompletion.ok) {
@@ -331,52 +587,40 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const strippedQuiz = stripJsonCodeFences(quizCompletion.content);
-    let rawQuizParsed: unknown;
-    try {
-      rawQuizParsed = JSON.parse(strippedQuiz);
-    } catch {
+    const parsedQuiz = parseAiJsonObject(quizCompletion.content, quizCompletion.finishReason);
+    if (!parsedQuiz.ok) {
       return NextResponse.json(
-        {
-          ok: false,
-          error:
-            'The AI model did not return valid JSON for the quiz. Try regenerating or switching models.',
-        },
+        { ok: false, error: parsedQuiz.error },
         { status: 422 }
       );
     }
 
+    const rawQuizParsed = parsedQuiz.data;
+
     // Normalize minor model casing/missing id before strict Zod validation
-    if (rawQuizParsed && typeof rawQuizParsed === 'object' && !Array.isArray(rawQuizParsed)) {
-      const obj = rawQuizParsed as Record<string, unknown>;
-      if (Array.isArray(obj.questions)) {
-        obj.questions = obj.questions.map((q, idx) => {
-          if (!q || typeof q !== 'object') return q;
-          const qObj = q as Record<string, unknown>;
-          return {
-            ...qObj,
-            id: typeof qObj.id === 'string' && qObj.id.trim() ? qObj.id.trim() : `q_${idx + 1}`,
-            type:
-              typeof qObj.type === 'string' ? qObj.type.trim().toLowerCase() : 'mcq',
-            difficulty:
-              typeof qObj.difficulty === 'string'
-                ? qObj.difficulty.trim().toLowerCase()
-                : 'medium',
-          };
-        });
-      }
+    if (Array.isArray(rawQuizParsed.questions)) {
+      rawQuizParsed.questions = rawQuizParsed.questions.map((q, idx) => {
+        if (!q || typeof q !== 'object') return q;
+        const qObj = q as Record<string, unknown>;
+        return {
+          ...qObj,
+          id: typeof qObj.id === 'string' && qObj.id.trim() ? qObj.id.trim() : `q_${idx + 1}`,
+          type:
+            typeof qObj.type === 'string' ? qObj.type.trim().toLowerCase() : 'mcq',
+          difficulty:
+            typeof qObj.difficulty === 'string'
+              ? qObj.difficulty.trim().toLowerCase()
+              : 'medium',
+        };
+      });
     }
 
     const validatedQuiz = GeneratedQuizSchema.safeParse(rawQuizParsed);
     if (!validatedQuiz.success) {
-      const issueSummary = validatedQuiz.error.issues
-        .slice(0, 3)
-        .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
-        .join('; ');
       return NextResponse.json(
         {
           ok: false,
-          error: `AI quiz response did not match schema (${issueSummary}). Try regenerating.`,
+          error: formatZodValidationError(validatedQuiz.error, 'quiz'),
         },
         { status: 422 }
       );
@@ -417,12 +661,12 @@ export async function POST(req: NextRequest) {
     '      "tasks": [',
     '        {',
     '          "title": string (clear actionable step),',
-    '          "description": string (brief guidance),',
+    '          "description": string (concise 1-sentence guidance),',
     '          "difficulty": "easy" | "medium" | "hard",',
     '          "duration": string (e.g. "30m", "1h"),',
     '          "estimatedMinutes": number (integer minutes e.g. 30),',
     '          "priority": "low" | "medium" | "high",',
-    '          "subtasks": string[] (2-4 concrete checklist sub-steps),',
+    '          "subtasks": string[] (2-3 concise checklist sub-steps),',
     '          "prerequisiteTitles": string[] (optional exact titles of earlier tasks in this roadmap that must be completed first)',
     '        }',
     '      ]',
@@ -430,7 +674,8 @@ export async function POST(req: NextRequest) {
     '  ]',
     '}',
     'Rules:',
-    '- Generate 3 to 5 logical phases with 3 to 5 tasks per phase tailored to the user constraints.',
+    '- Generate 3 to 4 concise logical phases with 3 to 4 tasks per phase tailored to the user constraints.',
+    '- Keep every description to 1 brief sentence so output stays compact and never truncates.',
     '- Only reference earlier task titles in prerequisiteTitles (never create circular dependencies).',
     `- Write all titles, descriptions, phase names, and subtasks in ${language}.`,
   ].join('\n');
@@ -452,9 +697,10 @@ export async function POST(req: NextRequest) {
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
     ],
-    maxTokens: 3200,
+    maxTokens: 8192,
     temperature: 0.35,
-    timeoutMs: 45_000,
+    timeoutMs: 60_000,
+    enforceJson: true,
   });
 
   if (!completion.ok) {
@@ -464,31 +710,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const stripped = stripJsonCodeFences(completion.content);
-  let rawParsed: unknown;
-  try {
-    rawParsed = JSON.parse(stripped);
-  } catch {
+  const parsedRoadmap = parseAiJsonObject(completion.content, completion.finishReason);
+  if (!parsedRoadmap.ok) {
     return NextResponse.json(
-      {
-        ok: false,
-        error:
-          'The AI model did not return valid JSON. Try regenerating or switching to a more capable model in AI Settings.',
-      },
+      { ok: false, error: parsedRoadmap.error },
       { status: 422 }
     );
   }
 
-  const validated = GeneratedRoadmapSchema.safeParse(rawParsed);
+  const validated = GeneratedRoadmapSchema.safeParse(parsedRoadmap.data);
   if (!validated.success) {
-    const issueSummary = validated.error.issues
-      .slice(0, 3)
-      .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
-      .join('; ');
     return NextResponse.json(
       {
         ok: false,
-        error: `AI response did not match Stepify roadmap schema (${issueSummary}). Try regenerating.`,
+        error: formatZodValidationError(validated.error, 'roadmap'),
       },
       { status: 422 }
     );
