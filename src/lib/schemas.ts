@@ -24,6 +24,30 @@ export const LanguageLevelSchema = z.enum(['A1', 'A2', 'B1', 'B2', 'C1']);
 
 export const VocabArticleSchema = z.enum(['der', 'die', 'das', '']);
 
+export const ArcadeModeSchema = z.enum(['visual', 'echo', 'context']);
+
+export const MistakeItemSchema = z.object({
+  id: z.string().min(1),
+  roadmapId: z.string().min(1),
+  taskId: z.string().min(1),
+  vocabId: z.string().min(1),
+  word: z.string().min(1),
+  article: VocabArticleSchema.optional(),
+  meaning: z.string().min(1),
+  targetLanguage: TargetLanguageSchema,
+  mode: ArcadeModeSchema,
+  missCount: z.number().int().positive().default(1),
+  lastMissedAt: z.string().min(1),
+  resolved: z.boolean().optional(),
+});
+
+export const ArcadeStatsSchema = z.object({
+  bestScore: z.number().nonnegative().default(0),
+  bestCombo: z.number().nonnegative().default(0),
+  gamesPlayed: z.number().int().nonnegative().default(0),
+  totalCorrect: z.number().int().nonnegative().default(0),
+});
+
 export const ReviewIntervalSchema = z.union([z.literal(3), z.literal(7)]);
 
 export const ResourceTypeSchema = z.enum([

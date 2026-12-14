@@ -1,13 +1,16 @@
 'use client';
 
 import {
+  AlertTriangle,
   ArrowLeftRight,
   BookOpen,
   Check,
   ChevronDown,
   ChevronRight,
+  Gamepad2,
   GraduationCap,
   Layers,
+  Play,
   Plus,
   RotateCcw,
   Square,
@@ -15,10 +18,34 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { type ArcadeScope, LanguageArcadeView } from '@/components/LanguageArcadeView';
 import { QuizModal } from '@/components/QuizModal';
+import { splitBilingualMeaning } from '@/lib/arcade';
 import { isSpeechSupported, speakText, stopSpeech } from '@/lib/speech';
 import { useStepifyStore } from '@/store/useStepifyStore';
 import type { RoadmapCategory, VocabArticle } from '@/types/stepify';
+
+function VocabMeaningDisplay({ meaning }: { meaning: string }) {
+  const parts = splitBilingualMeaning(meaning);
+  if (!parts.isSplit) {
+    return (
+      <p dir="auto" className="text-xs leading-relaxed text-[var(--text-secondary)]">
+        {parts.raw}
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-1">
+      <p dir="ltr" className="text-left text-xs leading-relaxed text-[var(--text-secondary)]">
+        {parts.english}
+      </p>
+      <p dir="rtl" className="text-right text-xs leading-relaxed text-[var(--text-primary)]">
+        {parts.persian}
+      </p>
+    </div>
+  );
+}
 
 interface LanguageStudioViewProps {
   book: RoadmapCategory;
@@ -38,6 +65,8 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
   const deleteVocabItem = useStepifyStore((s) => s.deleteVocabItem);
   const scheduleTaskReview = useStepifyStore((s) => s.scheduleTaskReview);
   const setShowLauncher = useStepifyStore((s) => s.setShowLauncher);
+  const mistakeBank = useStepifyStore((s) => s.mistakeBank);
+  const resolveMistake = useStepifyStore((s) => s.resolveMistake);
   const pushToast = useStepifyStore((s) => s.pushToast);
 
   const targetLang = book.languageMeta?.targetLanguage || 'en';
@@ -46,7 +75,11 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
   const [selectedChapterId, setSelectedChapterId] = useState<string>(
     book.tasks[0]?.id || ''
   );
-  const [contentTab, setContentTab] = useState<'vocab' | 'grammar'>('vocab');
+  const [contentTab, setContentTab] = useState<'vocab' | 'grammar' | 'arcade' | 'mistakes'>(
+    'vocab'
+  );
+  const [arcadeInitialScope, setArcadeInitialScope] = useState<ArcadeScope>('book');
+  const [autoStartMistakes, setAutoStartMistakes] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<0.75 | 1>(1);
   const [speechSupported, setSpeechSupported] = useState(false);
   const [expandedCardIds, setExpandedCardIds] = useState<Record<string, boolean>>({});
@@ -100,6 +133,14 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
 
   const activeVocab = activeChapter?.vocabItems || [];
   const activeMasteredCount = activeVocab.filter((v) => v.mastered).length;
+
+  const bookMistakes = useMemo(
+    () =>
+      mistakeBank
+        .filter((m) => m.roadmapId === book.id && !m.resolved)
+        .sort((a, b) => b.missCount - a.missCount),
+    [mistakeBank, book.id]
+  );
 
   const chapterQuizContext = useMemo(() => {
     if (!activeChapter) return '';
@@ -505,10 +546,10 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
                 </div>
               </div>
 
-              {/* Layered Tabs: Vocabulary | Grammar & Reading */}
+              {/* Layered Tabs: Vocabulary | Grammar & Reading | Arcade | Mistake Bank */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div
-                  className="inline-flex rounded-lg p-0.5"
+                  className="inline-flex flex-wrap rounded-lg p-0.5"
                   style={{
                     backgroundColor: 'var(--bg-sidebar)',
                     border: '1px solid var(--border-hairline)',
@@ -552,6 +593,51 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
                   >
                     <BookOpen className="h-3.5 w-3.5" />
                     <span>Grammar &amp; Reading</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={contentTab === 'arcade'}
+                    onClick={() => {
+                      setArcadeInitialScope('book');
+                      setAutoStartMistakes(false);
+                      setContentTab('arcade');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors"
+                    style={{
+                      backgroundColor:
+                        contentTab === 'arcade' ? 'var(--bg-surface-hover)' : 'transparent',
+                      color:
+                        contentTab === 'arcade' ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                  >
+                    <Gamepad2 className="h-3.5 w-3.5" />
+                    <span>Arcade</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={contentTab === 'mistakes'}
+                    onClick={() => setContentTab('mistakes')}
+                    className="inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors"
+                    style={{
+                      backgroundColor:
+                        contentTab === 'mistakes' ? 'var(--bg-surface-hover)' : 'transparent',
+                      color:
+                        contentTab === 'mistakes'
+                          ? 'var(--text-primary)'
+                          : 'var(--text-muted)',
+                    }}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    <span>Mistake Bank</span>
+                    {bookMistakes.length > 0 && (
+                      <span className="font-mono-num text-[10px] text-[var(--accent-amber)]">
+                        ({bookMistakes.length})
+                      </span>
+                    )}
                   </button>
                 </div>
 
@@ -763,13 +849,8 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
                                 </button>
                               </div>
 
-                              {/* Meaning (Supports Mixed Persian + English) */}
-                              <p
-                                dir="auto"
-                                className="text-xs leading-relaxed text-[var(--text-secondary)]"
-                              >
-                                {item.meaning}
-                              </p>
+                              {/* BiDi-safe Meaning (English LTR + Persian RTL on separate lines) */}
+                              <VocabMeaningDisplay meaning={item.meaning} />
 
                               {/* Optional Expandable Example & Collocations */}
                               {hasDetails && (
@@ -887,6 +968,151 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
                               </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : contentTab === 'arcade' ? (
+                <LanguageArcadeView
+                  book={book}
+                  activeChapter={activeChapter}
+                  playbackRate={playbackRate}
+                  initialScope={arcadeInitialScope}
+                  autoStartMistakes={autoStartMistakes}
+                  onAutoStartConsumed={() => setAutoStartMistakes(false)}
+                />
+              ) : contentTab === 'mistakes' ? (
+                /* Mistake Bank Tab */
+                <div className="space-y-4">
+                  <div
+                    className="flex flex-col gap-3 rounded-lg p-4 sm:flex-row sm:items-center sm:justify-between"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      border: '1px solid var(--border-hairline)',
+                    }}
+                  >
+                    <div>
+                      <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                        Mistake Bank · Synced with SM-2 Queue
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        Missed Arcade words are collected here and automatically queued in SM-2.
+                        Answer them cleanly without hints in Arcade to mark them resolved.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={bookMistakes.length === 0}
+                      onClick={() => {
+                        setArcadeInitialScope('mistakes');
+                        setAutoStartMistakes(true);
+                        setContentTab('arcade');
+                      }}
+                      className="btn-primary inline-flex shrink-0 items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>Drill Weak Words in Arcade ({bookMistakes.length})</span>
+                    </button>
+                  </div>
+
+                  {bookMistakes.length === 0 ? (
+                    <div
+                      className="flex flex-col items-center justify-center rounded-lg px-6 py-12 text-center"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        border: '1px solid var(--border-hairline)',
+                      }}
+                    >
+                      <Check className="h-5 w-5 text-[var(--accent-emerald)]" />
+                      <p className="mt-2.5 text-xs font-medium text-[var(--text-primary)]">
+                        Mistake Bank is clear
+                      </p>
+                      <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                        Play Visual Snap-Type, Echo Dictation, or Context Blitz in the Arcade tab
+                        to surface weak words automatically.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {bookMistakes.map((mistake) => {
+                        const spoken = mistake.article
+                          ? `${mistake.article} ${mistake.word}`
+                          : mistake.word;
+                        return (
+                          <div
+                            key={mistake.id}
+                            className="flex flex-col justify-between gap-3 rounded-lg p-4"
+                            style={{
+                              backgroundColor: 'var(--bg-surface)',
+                              border: '1px solid var(--border-hairline)',
+                            }}
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                  {mistake.article && (
+                                    <span
+                                      className="font-mono-num rounded px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]"
+                                      style={{
+                                        backgroundColor: 'var(--bg-input)',
+                                        border: '1px solid var(--border-subtle)',
+                                      }}
+                                    >
+                                      {mistake.article}
+                                    </span>
+                                  )}
+                                  <span
+                                    dir="auto"
+                                    className="truncate text-sm font-semibold text-[var(--text-primary)]"
+                                  >
+                                    {mistake.word}
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={!speechSupported}
+                                  onClick={() => handleSpeak(spoken)}
+                                  className="shrink-0 rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                                  aria-label={`Pronounce ${spoken}`}
+                                >
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+
+                              <VocabMeaningDisplay meaning={mistake.meaning} />
+                            </div>
+
+                            <div
+                              className="flex items-center justify-between gap-2 pt-2.5 text-[11px]"
+                              style={{ borderTop: '1px solid var(--border-hairline)' }}
+                            >
+                              <div className="font-mono-num flex items-center gap-2 text-[var(--text-muted)]">
+                                <span className="text-[var(--accent-amber)]">
+                                  {mistake.missCount} miss{mistake.missCount === 1 ? '' : 'es'}
+                                </span>
+                                <span>·</span>
+                                <span className="uppercase">{mistake.mode}</span>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  resolveMistake(mistake.vocabId);
+                                  pushToast({
+                                    message: `Resolved "${mistake.word}"`,
+                                    type: 'info',
+                                  });
+                                }}
+                                className="rounded px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                                style={{ border: '1px solid var(--border-hairline)' }}
+                              >
+                                Mark Resolved
+                              </button>
                             </div>
                           </div>
                         );

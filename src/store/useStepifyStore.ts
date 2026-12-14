@@ -2,6 +2,7 @@ import { temporal } from 'zundo';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { STARTER_TEMPLATES } from '@/data/templates';
+import { calculateArcadeXp } from '@/lib/arcade';
 import { dexieStorage } from '@/lib/db';
 import {
   instantiateLanguageBookFromTemplate,
@@ -12,9 +13,12 @@ import { calculateSm2, type ReviewRating } from '@/lib/sm2';
 import { addDaysISO, generateId, getTodayISO } from '@/lib/utils';
 import type {
   ActivityLog,
+  ArcadeMode,
+  ArcadeStats,
   Difficulty,
   FocusState,
   LanguageLevel,
+  MistakeItem,
   Resource,
   ReviewInterval,
   RoadmapCategory,
@@ -26,6 +30,7 @@ import type {
   ThemeMode,
   ToastMessage,
   ViewMode,
+  VocabArticle,
   VocabItem,
 } from '@/types/stepify';
 
@@ -66,6 +71,9 @@ export interface StepifyPersistedData {
   activityLog: ActivityLog;
   dailyGoalMinutes: number;
   plannedTasksByDate: Record<string, PlannedTaskEntry[]>;
+  mistakeBank: MistakeItem[];
+  arcadeStats: ArcadeStats;
+  arcadeXp: number;
 }
 
 export type StepifyTemporalSnapshot = Pick<
@@ -202,6 +210,24 @@ interface StepifyStore extends StepifyPersistedData {
   toggleVocabMastered: (bookId: string, chapterTaskId: string, vocabId: string) => void;
   deleteVocabItem: (bookId: string, chapterTaskId: string, vocabId: string) => void;
 
+  // Stepify v3 Phase 2 Arcade & Mistake Bank actions
+  recordMistake: (input: {
+    roadmapId: string;
+    taskId: string;
+    vocabId: string;
+    word: string;
+    article?: VocabArticle;
+    meaning: string;
+    targetLanguage: TargetLanguage;
+    mode: ArcadeMode;
+  }) => void;
+  resolveMistake: (vocabId: string) => void;
+  recordArcadeResult: (result: {
+    score: number;
+    maxCombo: number;
+    correctCount: number;
+  }) => number;
+
   // Focus Timer
   startFocusForTask: (categoryId: string, taskId: string) => void;
   setFocusMode: (mode: 'focus' | 'break') => void;
@@ -326,6 +352,14 @@ function createSeedData(): StepifyPersistedData {
     activityLog: sampleActivity,
     dailyGoalMinutes: 90,
     plannedTasksByDate: {},
+    mistakeBank: [],
+    arcadeStats: {
+      bestScore: 0,
+      bestCombo: 0,
+      gamesPlayed: 0,
+      totalCorrect: 0,
+    },
+    arcadeXp: 0,
   };
 }
 
@@ -1130,6 +1164,12 @@ export const useStepifyStore = create<StepifyStore>()(
                 data.plannedTasksByDate && typeof data.plannedTasksByDate === 'object'
                   ? data.plannedTasksByDate
                   : state.plannedTasksByDate,
+              mistakeBank: Array.isArray(data.mistakeBank)
+                ? data.mistakeBank
+                : state.mistakeBank,
+              arcadeStats: data.arcadeStats || state.arcadeStats,
+              arcadeXp:
+                typeof data.arcadeXp === 'number' ? data.arcadeXp : state.arcadeXp,
               selectedNodeId: null,
             };
           }),
@@ -1212,6 +1252,21 @@ export const useStepifyStore = create<StepifyStore>()(
           if (input.templateId) {
             const tpl = LANGUAGE_STARTER_BOOKS.find((b) => b.id === input.templateId);
             if (tpl) {
+              const existingBook = get().categories.find(
+                (cat) =>
+                  cat.workspaceType === 'language' &&
+                  cat.name.trim().toLowerCase() === tpl.name.trim().toLowerCase()
+              );
+              if (existingBook) {
+                set({
+                  activeCategoryId: existingBook.id,
+                  selectedNodeId: null,
+                  isPlannerView: false,
+                  showLauncher: false,
+                });
+                return existingBook.id;
+              }
+
               const book = instantiateLanguageBookFromTemplate(tpl);
               set((state) => ({
                 categories: [...state.categories, book],
@@ -1453,6 +1508,117 @@ export const useStepifyStore = create<StepifyStore>()(
             }),
           })),
 
+        /* ==================== V3 ARCADE & MISTAKE BANK ==================== */
+
+        recordMistake: (input) => {
+          const todayIso = getTodayISO();
+          const nowIso = new Date().toISOString();
+
+          set((state) => {
+            const existingIdx = state.mistakeBank.findIndex(
+              (m) => m.vocabId === input.vocabId
+            );
+
+            let nextMistakes: MistakeItem[];
+            if (existingIdx !== -1) {
+              nextMistakes = state.mistakeBank.map((m, idx) =>
+                idx === existingIdx
+                  ? {
+                      ...m,
+                      word: input.word,
+                      article: input.article,
+                      meaning: input.meaning,
+                      mode: input.mode,
+                      missCount: m.missCount + 1,
+                      lastMissedAt: nowIso,
+                      resolved: false,
+                    }
+                  : m
+              );
+            } else {
+              const entry: MistakeItem = {
+                id: generateId('err'),
+                roadmapId: input.roadmapId,
+                taskId: input.taskId,
+                vocabId: input.vocabId,
+                word: input.word,
+                article: input.article,
+                meaning: input.meaning,
+                targetLanguage: input.targetLanguage,
+                mode: input.mode,
+                missCount: 1,
+                lastMissedAt: nowIso,
+                resolved: false,
+              };
+              nextMistakes = [entry, ...state.mistakeBank];
+            }
+
+            // Ensure parent lesson/task enters today's SM-2 Due for Review queue automatically
+            const nextCategories = state.categories.map((cat) => {
+              if (cat.id !== input.roadmapId) return cat;
+              return {
+                ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((task) => {
+                  if (task.id !== input.taskId) return task;
+                  const prevEase = task.reviewData?.easeFactor ?? 2.5;
+                  return {
+                    ...task,
+                    reviewDueAt: todayIso,
+                    reviewData: {
+                      interval: task.reviewData?.interval ?? 1,
+                      repetitions: 0,
+                      easeFactor: Math.max(1.3, Number((prevEase - 0.15).toFixed(2))),
+                      nextReviewDate: todayIso,
+                    },
+                  };
+                }),
+              };
+            });
+
+            return {
+              mistakeBank: nextMistakes,
+              categories: nextCategories,
+            };
+          });
+        },
+
+        resolveMistake: (vocabId) =>
+          set((state) => ({
+            mistakeBank: state.mistakeBank.map((m) =>
+              m.vocabId === vocabId ? { ...m, resolved: true } : m
+            ),
+          })),
+
+        recordArcadeResult: ({ score, maxCombo, correctCount }) => {
+          const safeScore = Math.max(0, Math.round(score));
+          const safeCombo = Math.max(0, Math.round(maxCombo));
+          const safeCorrect = Math.max(0, Math.round(correctCount));
+          const earnedXp = calculateArcadeXp(safeScore, safeCorrect);
+          const todayIso = getTodayISO();
+
+          set((state) => {
+            const nextLog = { ...state.activityLog };
+            if (safeCorrect > 0) {
+              nextLog[todayIso] =
+                (nextLog[todayIso] || 0) + Math.max(1, Math.min(3, Math.ceil(safeCorrect / 4)));
+            }
+
+            return {
+              arcadeStats: {
+                bestScore: Math.max(state.arcadeStats.bestScore, safeScore),
+                bestCombo: Math.max(state.arcadeStats.bestCombo, safeCombo),
+                gamesPlayed: state.arcadeStats.gamesPlayed + 1,
+                totalCorrect: state.arcadeStats.totalCorrect + safeCorrect,
+              },
+              arcadeXp: state.arcadeXp + earnedXp,
+              activityLog: nextLog,
+            };
+          });
+
+          return earnedXp;
+        },
+
         startFocusForTask: (categoryId, taskId) =>
           set({
             focus: {
@@ -1563,6 +1729,9 @@ export const useStepifyStore = create<StepifyStore>()(
         activityLog: state.activityLog,
         dailyGoalMinutes: state.dailyGoalMinutes,
         plannedTasksByDate: state.plannedTasksByDate,
+        mistakeBank: state.mistakeBank,
+        arcadeStats: state.arcadeStats,
+        arcadeXp: state.arcadeXp,
       }),
       merge: (persistedState, currentState) => {
         const persisted = (persistedState || {}) as Partial<StepifyPersistedData>;
@@ -1588,6 +1757,25 @@ export const useStepifyStore = create<StepifyStore>()(
             ? persisted.plannedTasksByDate
             : currentState.plannedTasksByDate;
 
+        const mistakeBank = Array.isArray(persisted.mistakeBank)
+          ? persisted.mistakeBank
+          : currentState.mistakeBank;
+
+        const arcadeStats =
+          persisted.arcadeStats && typeof persisted.arcadeStats === 'object'
+            ? {
+                bestScore: Number(persisted.arcadeStats.bestScore) || 0,
+                bestCombo: Number(persisted.arcadeStats.bestCombo) || 0,
+                gamesPlayed: Number(persisted.arcadeStats.gamesPlayed) || 0,
+                totalCorrect: Number(persisted.arcadeStats.totalCorrect) || 0,
+              }
+            : currentState.arcadeStats;
+
+        const arcadeXp =
+          typeof persisted.arcadeXp === 'number' && Number.isFinite(persisted.arcadeXp)
+            ? persisted.arcadeXp
+            : currentState.arcadeXp;
+
         const rawTheme = persisted.theme as string | undefined;
         let migratedTheme = currentState.theme;
         if (rawTheme === 'obsidian' || rawTheme === 'paper-light' || rawTheme === 'graphite') {
@@ -1605,6 +1793,9 @@ export const useStepifyStore = create<StepifyStore>()(
           ...persisted,
           dailyGoalMinutes,
           plannedTasksByDate,
+          mistakeBank,
+          arcadeStats,
+          arcadeXp,
           theme: migratedTheme,
           categories: migratedCategories,
         };

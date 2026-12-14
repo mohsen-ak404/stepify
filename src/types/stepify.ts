@@ -1,8 +1,11 @@
 import type { z } from 'zod';
 import type {
+  ArcadeModeSchema,
+  ArcadeStatsSchema,
   DifficultySchema,
   LanguageLevelSchema,
   LanguageMetaSchema,
+  MistakeItemSchema,
   QuizResultSchema,
   ResourceSchema,
   ResourceTypeSchema,
@@ -36,6 +39,33 @@ export type TargetLanguage = z.infer<typeof TargetLanguageSchema>;
 export type LanguageLevel = z.infer<typeof LanguageLevelSchema>;
 
 export type VocabArticle = z.infer<typeof VocabArticleSchema>;
+
+export type ArcadeMode = z.infer<typeof ArcadeModeSchema>;
+
+export interface MistakeItem {
+  id: string;
+  roadmapId: string;
+  taskId: string;
+  vocabId: string;
+  word: string;
+  article?: VocabArticle;
+  meaning: string;
+  targetLanguage: TargetLanguage;
+  mode: ArcadeMode;
+  missCount: number;
+  lastMissedAt: string;
+  resolved?: boolean;
+}
+
+export interface ArcadeStats {
+  bestScore: number;
+  bestCombo: number;
+  gamesPlayed: number;
+  totalCorrect: number;
+}
+
+export type _MistakeItemSchemaSync = z.infer<typeof MistakeItemSchema>;
+export type _ArcadeStatsSchemaSync = z.infer<typeof ArcadeStatsSchema>;
 
 export type ThemeMode = 'obsidian' | 'paper-light' | 'graphite';
 
