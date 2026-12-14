@@ -5,6 +5,7 @@ import {
   Compass,
   Download,
   Flame,
+  KeyRound,
   Pencil,
   Plus,
   RotateCcw,
@@ -13,7 +14,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AiSettingsModal } from '@/components/AiSettingsModal';
+import { AI_CONFIG_CHANGE_EVENT, hasAiKey } from '@/lib/aiConfig';
 import { calculateStreak, getTodayISO } from '@/lib/utils';
 import { useStepifyStore } from '@/store/useStepifyStore';
 import type { RoadmapCategory, ThemeMode } from '@/types/stepify';
@@ -42,6 +45,15 @@ export function Sidebar({
   onOpenEditCategory,
 }: SidebarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [aiConfigured, setAiConfigured] = useState(false);
+
+  useEffect(() => {
+    const syncKey = () => setAiConfigured(hasAiKey());
+    syncKey();
+    window.addEventListener(AI_CONFIG_CHANGE_EVENT, syncKey);
+    return () => window.removeEventListener(AI_CONFIG_CHANGE_EVENT, syncKey);
+  }, []);
 
   const categories = useStepifyStore((s) => s.categories);
   const activeCategoryId = useStepifyStore((s) => s.activeCategoryId);
@@ -355,11 +367,39 @@ export function Sidebar({
           )}
         </nav>
 
-        {/* Theme Switcher & Backup Footer */}
+        {/* Theme Switcher, AI Settings & Backup Footer */}
         <div
           className="space-y-2.5 p-3"
           style={{ borderTop: '1px solid var(--border-hairline)' }}
         >
+          <button
+            type="button"
+            onClick={() => {
+              setAiSettingsOpen(true);
+              onCloseMobile();
+            }}
+            className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-subtle)]"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-hairline)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <span className="flex items-center gap-2">
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>AI Settings</span>
+            </span>
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{
+                backgroundColor: aiConfigured
+                  ? 'var(--accent-emerald)'
+                  : 'var(--text-muted)',
+              }}
+              title={aiConfigured ? 'API key configured' : 'No local API key configured'}
+            />
+          </button>
+
           <div
             className="grid grid-cols-3 gap-0.5 rounded-md p-0.5"
             style={{
@@ -430,6 +470,11 @@ export function Sidebar({
           </div>
         </div>
       </aside>
+
+      <AiSettingsModal
+        isOpen={aiSettingsOpen}
+        onClose={() => setAiSettingsOpen(false)}
+      />
     </>
   );
 }
