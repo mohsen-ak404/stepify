@@ -1,6 +1,8 @@
 import type { z } from 'zod';
 import type {
   DifficultySchema,
+  LanguageLevelSchema,
+  LanguageMetaSchema,
   QuizResultSchema,
   ResourceSchema,
   ResourceTypeSchema,
@@ -11,10 +13,14 @@ import type {
   SpacedRepetitionSchema,
   StudySessionSchema,
   SubtaskSchema,
+  TargetLanguageSchema,
   TaskPrioritySchema,
   TaskSchema,
   TaskStatusSchema,
   ViewModeSchema,
+  VocabArticleSchema,
+  VocabItemSchema,
+  WorkspaceTypeSchema,
 } from '@/lib/schemas';
 
 /* ==================== INFERRED V2 PRIMITIVES & ENTITIES ==================== */
@@ -22,6 +28,14 @@ import type {
 export type Difficulty = z.infer<typeof DifficultySchema>;
 
 export type ViewMode = z.infer<typeof ViewModeSchema>;
+
+export type WorkspaceType = z.infer<typeof WorkspaceTypeSchema>;
+
+export type TargetLanguage = z.infer<typeof TargetLanguageSchema>;
+
+export type LanguageLevel = z.infer<typeof LanguageLevelSchema>;
+
+export type VocabArticle = z.infer<typeof VocabArticleSchema>;
 
 export type ThemeMode = 'obsidian' | 'paper-light' | 'graphite';
 
@@ -40,6 +54,22 @@ export type Subtask = z.infer<typeof SubtaskSchema>;
 export type Resource = z.infer<typeof ResourceSchema>;
 
 export type SpacedRepetition = z.infer<typeof SpacedRepetitionSchema>;
+
+export type LanguageMeta = z.infer<typeof LanguageMetaSchema>;
+
+export interface VocabItem {
+  id: string;
+  word: string;
+  article?: VocabArticle;
+  meaning: string;
+  example?: string;
+  collocations?: string[];
+  emoji?: string;
+  level?: LanguageLevel;
+  mastered?: boolean;
+}
+
+export type _VocabItemSchemaSync = z.infer<typeof VocabItemSchema>;
 
 export type StudySession = z.infer<typeof StudySessionSchema>;
 
@@ -76,6 +106,11 @@ export interface TaskItem {
   resources?: Resource[];
   actualMinutes?: number;
   reviewData?: SpacedRepetition;
+
+  // Optional Stepify v3 language lesson extensions
+  vocabItems?: VocabItem[];
+  grammarSummary?: string;
+  readingPassage?: string;
 }
 
 export interface RoadmapCategory {
@@ -91,6 +126,10 @@ export interface RoadmapCategory {
   description?: string;
   category?: RoadmapDomainCategory;
   updatedAt?: number;
+
+  // Optional Stepify v3 language studio extensions
+  workspaceType?: WorkspaceType;
+  languageMeta?: LanguageMeta;
 }
 
 export type ActivityLog = Record<string, number>;

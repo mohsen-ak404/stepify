@@ -3,6 +3,10 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { STARTER_TEMPLATES } from '@/data/templates';
 import { dexieStorage } from '@/lib/db';
+import {
+  instantiateLanguageBookFromTemplate,
+  LANGUAGE_STARTER_BOOKS,
+} from '@/lib/languageTemplates';
 import { migrateTaskInlinePhase } from '@/lib/parser';
 import { calculateSm2, type ReviewRating } from '@/lib/sm2';
 import { addDaysISO, generateId, getTodayISO } from '@/lib/utils';
@@ -10,17 +14,44 @@ import type {
   ActivityLog,
   Difficulty,
   FocusState,
+  LanguageLevel,
   Resource,
   ReviewInterval,
   RoadmapCategory,
   RoadmapTemplate,
   Subtask,
+  TargetLanguage,
   TaskItem,
   TaskStatus,
   ThemeMode,
   ToastMessage,
   ViewMode,
+  VocabItem,
 } from '@/types/stepify';
+
+const LAUNCHER_DISMISSED_SESSION_KEY = 'stepify_launcher_dismissed_v3';
+
+function isLauncherDismissedInSession(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(LAUNCHER_DISMISSED_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeLauncherDismissedInSession(dismissed: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (dismissed) {
+      window.sessionStorage.setItem(LAUNCHER_DISMISSED_SESSION_KEY, '1');
+    } else {
+      window.sessionStorage.removeItem(LAUNCHER_DISMISSED_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments
+  }
+}
 
 export interface PlannedTaskEntry {
   roadmapId: string;
@@ -59,6 +90,7 @@ interface StepifyStore extends StepifyPersistedData {
   _hasHydrated: boolean;
   selectedNodeId: string | null;
   isPlannerView: boolean;
+  showLauncher: boolean;
   focus: FocusState;
   toasts: ToastMessage[];
 
@@ -66,6 +98,7 @@ interface StepifyStore extends StepifyPersistedData {
   setTheme: (theme: ThemeMode) => void;
   setViewMode: (mode: ViewMode) => void;
   setPlannerView: (open: boolean) => void;
+  setShowLauncher: (show: boolean) => void;
   setActiveCategory: (categoryId: string) => void;
   setSelectedNodeId: (taskId: string | null) => void;
 
@@ -142,6 +175,32 @@ interface StepifyStore extends StepifyPersistedData {
   removeTaskFromDate: (date: string, taskId: string) => void;
   setPlannedTasksForDates: (updates: Record<string, PlannedTaskEntry[]>) => void;
   logTaskMinutes: (roadmapId: string, taskId: string, minutes: number) => void;
+
+  // Stepify v3 Language Studio actions
+  createLanguageBook: (input: {
+    templateId?: string;
+    title?: string;
+    targetLanguage?: TargetLanguage;
+    level?: LanguageLevel;
+    description?: string;
+    color?: string;
+  }) => string;
+  addLanguageChapter: (
+    bookId: string,
+    input: {
+      phase?: string;
+      title: string;
+      grammarSummary?: string;
+      readingPassage?: string;
+    }
+  ) => string | null;
+  addVocabItem: (
+    bookId: string,
+    chapterTaskId: string,
+    item: Omit<VocabItem, 'id'> & { id?: string }
+  ) => void;
+  toggleVocabMastered: (bookId: string, chapterTaskId: string, vocabId: string) => void;
+  deleteVocabItem: (bookId: string, chapterTaskId: string, vocabId: string) => void;
 
   // Focus Timer
   startFocusForTask: (categoryId: string, taskId: string) => void;
@@ -285,6 +344,7 @@ export const useStepifyStore = create<StepifyStore>()(
         _hasHydrated: false,
         selectedNodeId: null,
         isPlannerView: false,
+        showLauncher: true,
         focus: {
           taskId: null,
           categoryId: null,
@@ -299,23 +359,37 @@ export const useStepifyStore = create<StepifyStore>()(
 
         setTheme: (theme) => set({ theme }),
 
-        setViewMode: (mode) =>
+        setViewMode: (mode) => {
+          writeLauncherDismissedInSession(true);
           set((state) => ({
             viewMode: mode,
             isPlannerView: false,
+            showLauncher: false,
             categories: state.categories.map((cat) =>
               cat.id === state.activeCategoryId ? { ...cat, viewMode: mode } : cat
             ),
-          })),
+          }));
+        },
 
-        setPlannerView: (open) => set({ isPlannerView: open }),
+        setPlannerView: (open) => {
+          writeLauncherDismissedInSession(true);
+          set({ isPlannerView: open, showLauncher: false });
+        },
 
-        setActiveCategory: (categoryId) =>
+        setShowLauncher: (show) => {
+          writeLauncherDismissedInSession(!show);
+          set({ showLauncher: show });
+        },
+
+        setActiveCategory: (categoryId) => {
+          writeLauncherDismissedInSession(true);
           set({
             activeCategoryId: categoryId,
             selectedNodeId: null,
             isPlannerView: false,
-          }),
+            showLauncher: false,
+          });
+        },
 
         setSelectedNodeId: (taskId) => set({ selectedNodeId: taskId }),
 
@@ -333,11 +407,13 @@ export const useStepifyStore = create<StepifyStore>()(
             createdAt: now,
             updatedAt: now,
           };
+          writeLauncherDismissedInSession(true);
           set((state) => ({
             categories: [...state.categories, newCat],
             activeCategoryId: id,
             selectedNodeId: null,
             isPlannerView: false,
+            showLauncher: false,
           }));
           return id;
         },
@@ -432,12 +508,14 @@ export const useStepifyStore = create<StepifyStore>()(
             createdAt: now,
             updatedAt: now,
           };
+          writeLauncherDismissedInSession(true);
           set((state) => ({
             categories: [...state.categories, newCat],
             activeCategoryId: id,
             viewMode: 'roadmap',
             selectedNodeId: null,
             isPlannerView: false,
+            showLauncher: false,
           }));
           return id;
         },
@@ -473,12 +551,14 @@ export const useStepifyStore = create<StepifyStore>()(
             createdAt: now,
             updatedAt: now,
           };
+          writeLauncherDismissedInSession(true);
           set((state) => ({
             categories: [...state.categories, newCat],
             activeCategoryId: id,
             viewMode: 'roadmap',
             selectedNodeId: null,
             isPlannerView: false,
+            showLauncher: false,
           }));
           return id;
         },
@@ -1124,6 +1204,255 @@ export const useStepifyStore = create<StepifyStore>()(
           });
         },
 
+        /* ==================== V3 LANGUAGE STUDIO ACTIONS ==================== */
+
+        createLanguageBook: (input) => {
+          writeLauncherDismissedInSession(true);
+
+          if (input.templateId) {
+            const tpl = LANGUAGE_STARTER_BOOKS.find((b) => b.id === input.templateId);
+            if (tpl) {
+              const book = instantiateLanguageBookFromTemplate(tpl);
+              set((state) => ({
+                categories: [...state.categories, book],
+                activeCategoryId: book.id,
+                selectedNodeId: null,
+                isPlannerView: false,
+                showLauncher: false,
+              }));
+              return book.id;
+            }
+          }
+
+          const targetLanguage: TargetLanguage = input.targetLanguage || 'en';
+          const level: LanguageLevel = input.level || 'A1';
+          const title = input.title?.trim() || `${targetLanguage.toUpperCase()} Study Book (${level})`;
+          const now = Date.now();
+          const bookId = generateId('cat');
+          const firstChapterId = generateId('task');
+
+          const defaultLesson: TaskItem = {
+            id: firstChapterId,
+            title: 'Core Vocabulary',
+            phase: 'Chapter 1: Foundations',
+            completed: false,
+            status: 'pending',
+            priority: 'medium',
+            difficulty: 'easy',
+            estimatedMinutes: 20,
+            note: '',
+            url: '',
+            subtasks: [],
+            prerequisiteIds: [],
+            resources: [],
+            completedAt: null,
+            reviewIntervalDays: null,
+            reviewDueAt: null,
+            createdAt: now,
+            vocabItems: [],
+            grammarSummary: '',
+            readingPassage: '',
+          };
+
+          const customBook: RoadmapCategory = {
+            id: bookId,
+            name: title,
+            color: input.color || '#F59E0B',
+            description: input.description?.trim() || undefined,
+            category: 'Languages',
+            viewMode: 'roadmap',
+            collapsedPhases: [],
+            tasks: [defaultLesson],
+            createdAt: now,
+            updatedAt: now,
+            workspaceType: 'language',
+            languageMeta: {
+              targetLanguage,
+              level,
+              bookTitle: title,
+              description: input.description?.trim() || undefined,
+            },
+          };
+
+          set((state) => ({
+            categories: [...state.categories, customBook],
+            activeCategoryId: bookId,
+            selectedNodeId: null,
+            isPlannerView: false,
+            showLauncher: false,
+          }));
+
+          return bookId;
+        },
+
+        addLanguageChapter: (bookId, input) => {
+          const title = input.title.trim();
+          if (!title) return null;
+          const chapterId = generateId('task');
+          const now = Date.now();
+
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== bookId) return cat;
+              const phaseLabel =
+                input.phase?.trim() || `Chapter ${cat.tasks.length + 1}: ${title}`;
+
+              const newChapter: TaskItem = {
+                id: chapterId,
+                title,
+                phase: phaseLabel,
+                completed: false,
+                status: 'pending',
+                priority: 'medium',
+                difficulty: 'medium',
+                estimatedMinutes: 20,
+                note: input.grammarSummary?.trim() || '',
+                url: '',
+                description: input.grammarSummary?.trim() || undefined,
+                subtasks: [],
+                prerequisiteIds: [],
+                resources: [],
+                completedAt: null,
+                reviewIntervalDays: null,
+                reviewDueAt: null,
+                createdAt: now,
+                vocabItems: [],
+                grammarSummary: input.grammarSummary?.trim() || undefined,
+                readingPassage: input.readingPassage?.trim() || undefined,
+              };
+
+              return {
+                ...cat,
+                updatedAt: now,
+                tasks: [...cat.tasks, newChapter],
+              };
+            }),
+          }));
+
+          return chapterId;
+        },
+
+        addVocabItem: (bookId, chapterTaskId, item) => {
+          const word = item.word.trim();
+          const meaning = item.meaning.trim();
+          if (!word || !meaning) return;
+
+          const newItem: VocabItem = {
+            id: item.id || generateId('voc'),
+            word,
+            article: item.article || undefined,
+            meaning,
+            example: item.example?.trim() || undefined,
+            collocations:
+              item.collocations && item.collocations.length > 0
+                ? item.collocations
+                : undefined,
+            emoji: item.emoji?.trim() || undefined,
+            level: item.level,
+            mastered: Boolean(item.mastered),
+          };
+
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== bookId) return cat;
+              return {
+                ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((task) => {
+                  if (task.id !== chapterTaskId) return task;
+                  const nextVocab = [...(task.vocabItems || []), newItem];
+                  return {
+                    ...task,
+                    vocabItems: nextVocab,
+                    completed: false,
+                    status: task.completed ? 'in_progress' : task.status || 'pending',
+                    completedAt: task.completed ? null : task.completedAt,
+                  };
+                }),
+              };
+            }),
+          }));
+        },
+
+        toggleVocabMastered: (bookId, chapterTaskId, vocabId) => {
+          const today = getTodayISO();
+          set((state) => {
+            const nextLog = { ...state.activityLog };
+
+            const nextCategories = state.categories.map((cat) => {
+              if (cat.id !== bookId) return cat;
+              return {
+                ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((task) => {
+                  if (task.id !== chapterTaskId) return task;
+                  const nextVocab = (task.vocabItems || []).map((v) =>
+                    v.id === vocabId ? { ...v, mastered: !v.mastered } : v
+                  );
+                  const hasVocab = nextVocab.length > 0;
+                  const allMastered = hasVocab && nextVocab.every((v) => Boolean(v.mastered));
+                  const anyMastered = nextVocab.some((v) => Boolean(v.mastered));
+                  const wasCompleted = task.completed;
+
+                  if (!wasCompleted && allMastered) {
+                    nextLog[today] = (nextLog[today] || 0) + 1;
+                    return {
+                      ...task,
+                      vocabItems: nextVocab,
+                      completed: true,
+                      status: 'completed' as TaskStatus,
+                      completedAt: today,
+                    };
+                  }
+
+                  if (wasCompleted && !allMastered) {
+                    if (task.completedAt && nextLog[task.completedAt]) {
+                      nextLog[task.completedAt] = Math.max(0, nextLog[task.completedAt] - 1);
+                      if (nextLog[task.completedAt] === 0) delete nextLog[task.completedAt];
+                    }
+                    return {
+                      ...task,
+                      vocabItems: nextVocab,
+                      completed: false,
+                      status: (anyMastered ? 'in_progress' : 'pending') as TaskStatus,
+                      completedAt: null,
+                    };
+                  }
+
+                  return {
+                    ...task,
+                    vocabItems: nextVocab,
+                    status: (anyMastered && task.status === 'pending'
+                      ? 'in_progress'
+                      : task.status) as TaskStatus,
+                  };
+                }),
+              };
+            });
+
+            return { categories: nextCategories, activityLog: nextLog };
+          });
+        },
+
+        deleteVocabItem: (bookId, chapterTaskId, vocabId) =>
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== bookId) return cat;
+              return {
+                ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((task) =>
+                  task.id !== chapterTaskId
+                    ? task
+                    : {
+                        ...task,
+                        vocabItems: (task.vocabItems || []).filter((v) => v.id !== vocabId),
+                      }
+                ),
+              };
+            }),
+          })),
+
         startFocusForTask: (categoryId, taskId) =>
           set({
             focus: {
@@ -1281,7 +1610,12 @@ export const useStepifyStore = create<StepifyStore>()(
         };
       },
       onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
+        if (state) {
+          state.setHasHydrated(true);
+          if (isLauncherDismissedInSession()) {
+            state.setShowLauncher(false);
+          }
+        }
         queueMicrotask(() => {
           useStepifyStore.temporal.getState().clear();
         });
