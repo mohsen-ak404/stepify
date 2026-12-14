@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Book,
   BookOpen,
+  Brain,
   Check,
   Clock,
   Dumbbell,
@@ -23,11 +24,15 @@ import {
   X,
   Youtube,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { QuizModal } from '@/components/QuizModal';
+import { ReviewSessionModal } from '@/components/ReviewSessionModal';
+import { getQuizResults } from '@/lib/db';
 import { formatDomain, normalizeUrl } from '@/lib/utils';
 import { useStepifyStore } from '@/store/useStepifyStore';
 import type {
   Difficulty,
+  QuizResult,
   ResourceType,
   ReviewInterval,
   RoadmapCategory,
@@ -94,6 +99,10 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
   const [resUrl, setResUrl] = useState('');
   const [resType, setResType] = useState<ResourceType>('docs');
   const [prereqsOpen, setPrereqsOpen] = useState(false);
+  const [quizOpen, setQuizOpen] = useState(false);
+  const [reviewNowOpen, setReviewNowOpen] = useState(false);
+  const [quizHistory, setQuizHistory] = useState<QuizResult[]>([]);
+  const [quizRefreshKey, setQuizRefreshKey] = useState(0);
 
   const selectedNodeId = useStepifyStore((s) => s.selectedNodeId);
   const setSelectedNodeId = useStepifyStore((s) => s.setSelectedNodeId);
@@ -101,6 +110,7 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
   const toggleTask = useStepifyStore((s) => s.toggleTask);
   const deleteTask = useStepifyStore((s) => s.deleteTask);
   const scheduleReview = useStepifyStore((s) => s.scheduleReview);
+  const scheduleTaskReview = useStepifyStore((s) => s.scheduleTaskReview);
   const startFocusForTask = useStepifyStore((s) => s.startFocusForTask);
   const pushToast = useStepifyStore((s) => s.pushToast);
 
@@ -119,6 +129,34 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
   const upNextId = category.tasks.find((t) => !t.completed)?.id || null;
   const validUrl = task ? normalizeUrl(task.url) : '';
   const locked = task ? isTaskLocked(category.id, task.id) : false;
+
+  useEffect(() => {
+    let active = true;
+    if (!task) {
+      setQuizHistory([]);
+      return;
+    }
+    void getQuizResults(category.id, task.id).then((results) => {
+      if (active) setQuizHistory(results);
+    });
+    return () => {
+      active = false;
+    };
+  }, [category.id, task?.id, quizRefreshKey]);
+
+  const bestQuiz = quizHistory.reduce<{ pct: number; score: number; total: number } | null>(
+    (best, attempt) => {
+      const pct =
+        attempt.totalQuestions > 0
+          ? Math.round((attempt.score / attempt.totalQuestions) * 100)
+          : 0;
+      if (!best || pct > best.pct) {
+        return { pct, score: attempt.score, total: attempt.totalQuestions };
+      }
+      return best;
+    },
+    null
+  );
 
   const effectiveStatus: TaskStatus = task
     ? task.status || (task.completed ? 'completed' : 'pending')
@@ -166,8 +204,9 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
   };
 
   return (
-    <AnimatePresence>
-      {task && (
+    <>
+      <AnimatePresence>
+        {task && (
         <>
           <motion.div
             initial={{ opacity: 0 }}
@@ -799,7 +838,7 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                 />
               </div>
 
-              {/* Spaced Repetition Review Queue */}
+              {/* Knowledge Check (AI Quiz & Dexie History) */}
               <div
                 className="rounded-md p-3"
                 style={{
@@ -807,17 +846,72 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                   border: '1px solid var(--border-hairline)',
                 }}
               >
-                <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                    <Brain className="h-3.5 w-3.5" />
+                    Knowledge Check
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQuizOpen(true)}
+                    className="btn-primary rounded px-2.5 py-1 text-[11px] font-semibold"
+                  >
+                    Start Quiz
+                  </button>
+                </div>
+                <p className="font-mono-num mt-2 text-[11px] text-[var(--text-muted)]">
+                  {bestQuiz
+                    ? `Best Score: ${bestQuiz.score}/${bestQuiz.total} (${bestQuiz.pct}%) · Attempts: ${quizHistory.length}`
+                    : 'Not tested yet'}
+                </p>
+              </div>
+
+              {/* SM-2 Spaced Repetition Queue */}
+              <div
+                className="rounded-md p-3"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
                     <RotateCcw className="h-3.5 w-3.5" />
-                    Spaced Repetition
+                    Spaced Repetition (SM-2)
                   </span>
-                  {task.reviewDueAt && (
-                    <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
-                      Due {task.reviewDueAt}
-                    </span>
+
+                  {task.reviewData || task.reviewDueAt ? (
+                    <button
+                      type="button"
+                      onClick={() => setReviewNowOpen(true)}
+                      className="btn-primary rounded px-2.5 py-1 text-[11px] font-semibold"
+                    >
+                      Review Now
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        scheduleTaskReview(category.id, task.id, 1);
+                        pushToast({ message: 'Added to SM-2 Review Queue', type: 'success' });
+                      }}
+                      className="rounded px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+                      style={{ border: '1px solid var(--border-subtle)' }}
+                    >
+                      Add to SM-2 Queue
+                    </button>
                   )}
                 </div>
+
+                {(task.reviewData || task.reviewDueAt) && (
+                  <div className="font-mono-num mb-2.5 grid grid-cols-2 gap-1.5 rounded p-2 text-[11px] text-[var(--text-muted)]" style={{ backgroundColor: 'var(--bg-input)' }}>
+                    <span>Next: {task.reviewData?.nextReviewDate || task.reviewDueAt}</span>
+                    <span>Interval: {task.reviewData?.interval ?? task.reviewIntervalDays ?? 0}d</span>
+                    <span>Ease: {(task.reviewData?.easeFactor ?? 2.5).toFixed(2)}</span>
+                    <span>Reps: {task.reviewData?.repetitions ?? 0}</span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
                     { label: 'Off', val: null },
@@ -830,10 +924,12 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                         key={opt.label}
                         type="button"
                         onClick={() => {
-                          scheduleReview(category.id, task.id, opt.val);
-                          if (opt.val) {
+                          if (opt.val === null) {
+                            scheduleReview(category.id, task.id, null);
+                          } else {
+                            scheduleTaskReview(category.id, task.id, opt.val);
                             pushToast({
-                              message: `Added to Review Queue (${opt.val}d)`,
+                              message: `Scheduled review in ${opt.val}d`,
                               type: 'success',
                             });
                           }
@@ -912,7 +1008,30 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
             </div>
           </motion.aside>
         </>
+        )}
+      </AnimatePresence>
+
+      {task && (
+        <>
+          <QuizModal
+            isOpen={quizOpen}
+            onClose={() => setQuizOpen(false)}
+            roadmapId={category.id}
+            roadmapTitle={category.name}
+            taskId={task.id}
+            taskTitle={task.title}
+            taskDescription={task.description || task.note}
+            difficulty={task.difficulty}
+            onQuizSaved={() => setQuizRefreshKey((k) => k + 1)}
+          />
+
+          <ReviewSessionModal
+            isOpen={reviewNowOpen}
+            dueItems={[{ roadmapId: category.id, roadmapTitle: category.name, task }]}
+            onClose={() => setReviewNowOpen(false)}
+          />
+        </>
       )}
-    </AnimatePresence>
+    </>
   );
 }
