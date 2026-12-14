@@ -2,15 +2,67 @@ export interface ExtractedFileTextResult {
   text: string;
   pageCount: number;
   truncated: boolean;
+  usedOcr?: boolean;
 }
 
 export interface ExtractFileTextOptions {
   startPage?: number;
   endPage?: number;
+  ocrLang?: string;
+  onProgress?: (status: string) => void;
 }
 
 const MAX_EXTRACTED_CHARS = 12_000;
 const DEFAULT_MAX_PDF_PAGES = 15;
+const MAX_OCR_PDF_PAGES = 5;
+const MIN_PDF_TEXT_CHARS_BEFORE_OCR = 40;
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp']);
+
+export function mapLanguageToOcrLang(targetLanguage?: string): string {
+  if (targetLanguage === 'de') return 'deu';
+  return 'eng';
+}
+
+async function runOcrOnImageFile(
+  file: File,
+  ocrLang: string,
+  onProgress?: (status: string) => void
+): Promise<ExtractedFileTextResult> {
+  if (typeof window === 'undefined') {
+    throw new Error('Image OCR must run in the browser.');
+  }
+
+  onProgress?.('Loading browser OCR engine...');
+  const tesseract = await import('tesseract.js');
+  const objectUrl = URL.createObjectURL(file);
+  const worker = await tesseract.createWorker(ocrLang, undefined, {
+    logger: (msg) => {
+      if (msg.status === 'recognizing text') {
+        const pct = Math.round((msg.progress || 0) * 100);
+        onProgress?.(`Running OCR on image... ${pct}%`);
+      } else if (msg.status) {
+        onProgress?.(`OCR: ${msg.status}...`);
+      }
+    },
+  });
+
+  try {
+    const result = await worker.recognize(objectUrl);
+    const cleaned = clampExtractedText(result.data?.text || '');
+    if (!cleaned.text) {
+      throw new Error('OCR could not detect readable text in this image.');
+    }
+    return {
+      text: cleaned.text,
+      pageCount: 1,
+      truncated: cleaned.truncated,
+      usedOcr: true,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+    await worker.terminate();
+  }
+}
 
 function clampExtractedText(raw: string): { text: string; truncated: boolean } {
   const normalized = raw
@@ -49,9 +101,14 @@ export async function extractTextFromFile(
     return { text, pageCount: 1, truncated };
   }
 
+  if (IMAGE_EXTENSIONS.has(ext)) {
+    const ocrLang = options?.ocrLang || 'eng';
+    return runOcrOnImageFile(file, ocrLang, options?.onProgress);
+  }
+
   if (ext !== 'pdf') {
     throw new Error(
-      `Unsupported file format ".${ext || 'unknown'}". Please choose a .pdf, .txt, or .md file.`
+      `Unsupported file format ".${ext || 'unknown'}". Please choose a .pdf, .txt, .md, or image (.png, .jpg, .webp) file.`
     );
   }
 
@@ -124,18 +181,86 @@ export async function extractTextFromFile(
     }
 
     const combined = pageTexts.join('\n\n');
-    const { text, truncated } = clampExtractedText(combined);
+    const clampedDirect = clampExtractedText(combined);
 
-    if (!text) {
+    if (clampedDirect.text.length >= MIN_PDF_TEXT_CHARS_BEFORE_OCR) {
+      return {
+        text: clampedDirect.text,
+        pageCount,
+        truncated: clampedDirect.truncated || charBudgetExceeded,
+        usedOcr: false,
+      };
+    }
+
+    // Automatic OCR fallback when PDF has little or no embedded text (scanned book pages)
+    options?.onProgress?.('Scanned PDF detected — initializing OCR fallback...');
+    const tesseract = await import('tesseract.js');
+    const ocrLang = options?.ocrLang || 'eng';
+    const ocrEndPage = Math.min(endPage, startPage + MAX_OCR_PDF_PAGES - 1);
+    let currentOcrPage = startPage;
+
+    const worker = await tesseract.createWorker(ocrLang, undefined, {
+      logger: (msg) => {
+        if (msg.status === 'recognizing text') {
+          const pct = Math.round((msg.progress || 0) * 100);
+          options?.onProgress?.(
+            `Running OCR on scanned PDF (page ${currentOcrPage}/${ocrEndPage})... ${pct}%`
+          );
+        }
+      },
+    });
+
+    const ocrTexts: string[] = [];
+    let ocrBudgetExceeded = ocrEndPage < endPage;
+
+    try {
+      for (let pageNum = startPage; pageNum <= ocrEndPage; pageNum += 1) {
+        currentOcrPage = pageNum;
+        options?.onProgress?.(
+          `Rendering page ${pageNum} of ${ocrEndPage} for OCR...`
+        );
+        const page = await pdf.getPage(pageNum);
+        const viewport = page.getViewport({ scale: 2.0 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
+
+        try {
+          await page.render({ canvas, viewport }).promise;
+          const result = await worker.recognize(canvas);
+          const cleaned = (result.data?.text || '').replace(/[ \t]{2,}/g, ' ').trim();
+          if (cleaned) {
+            ocrTexts.push(cleaned);
+          }
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+          if (typeof page.cleanup === 'function') {
+            page.cleanup();
+          }
+        }
+
+        if (ocrTexts.join('\n\n').length >= MAX_EXTRACTED_CHARS) {
+          ocrBudgetExceeded = true;
+          break;
+        }
+      }
+    } finally {
+      await worker.terminate();
+    }
+
+    const clampedOcr = clampExtractedText(ocrTexts.join('\n\n'));
+    if (!clampedOcr.text) {
       throw new Error(
-        'No extractable text was found in the selected PDF pages (the PDF may be scanned images without OCR).'
+        'No readable text could be extracted from the selected PDF pages (even after OCR).'
       );
     }
 
     return {
-      text,
+      text: clampedOcr.text,
       pageCount,
-      truncated: truncated || charBudgetExceeded,
+      truncated: clampedOcr.truncated || ocrBudgetExceeded || charBudgetExceeded,
+      usedOcr: true,
     };
   } finally {
     await pdf.cleanup();

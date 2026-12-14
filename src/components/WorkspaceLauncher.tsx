@@ -11,7 +11,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useState } from 'react';
-import { LANGUAGE_STARTER_BOOKS } from '@/lib/languageTemplates';
+import {
+  EXITWEST_AEF_STARTER_BOOK,
+  LANGUAGE_STARTER_BOOKS,
+} from '@/lib/languageTemplates';
 import { useStepifyStore } from '@/store/useStepifyStore';
 import type { LanguageLevel, TargetLanguage } from '@/types/stepify';
 
@@ -36,6 +39,23 @@ export function WorkspaceLauncher({
   const [customTitle, setCustomTitle] = useState('');
   const [customLang, setCustomLang] = useState<TargetLanguage>('en');
   const [customLevel, setCustomLevel] = useState<LanguageLevel>('A1');
+
+  const coreStarterBooks = LANGUAGE_STARTER_BOOKS.filter(
+    (b) => b.id !== EXITWEST_AEF_STARTER_BOOK.id
+  );
+  const exitwestExists = categories.some(
+    (c) =>
+      c.workspaceType === 'language' &&
+      c.name.trim().toLowerCase() === EXITWEST_AEF_STARTER_BOOK.name.trim().toLowerCase()
+  );
+  const exitwestWordCount = EXITWEST_AEF_STARTER_BOOK.lessons.reduce(
+    (sum, lesson) => sum + lesson.vocabItems.length,
+    0
+  );
+  const exitwestWorkbookCount = EXITWEST_AEF_STARTER_BOOK.lessons.reduce(
+    (sum, lesson) => sum + (lesson.workbookExercises?.length || 0),
+    0
+  );
 
   const handleOpenRoadmapWorkspace = () => {
     const firstSkillRoadmap = categories.find((c) => c.workspaceType !== 'language');
@@ -146,13 +166,79 @@ export function WorkspaceLauncher({
                 </div>
               </div>
 
+              {/* Featured Exitwest Course Track */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  Featured Partner Course
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    createLanguageBook({ templateId: EXITWEST_AEF_STARTER_BOOK.id });
+                    pushToast({
+                      message: exitwestExists
+                        ? `Switched to "${EXITWEST_AEF_STARTER_BOOK.name}"`
+                        : `Opened "${EXITWEST_AEF_STARTER_BOOK.name}" in Language Studio`,
+                      type: 'success',
+                    });
+                  }}
+                  className="group flex w-full flex-col gap-2 rounded-lg px-3.5 py-3 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
+                  style={{
+                    backgroundColor: 'var(--bg-canvas)',
+                    border: '1.5px solid var(--border-subtle)',
+                  }}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                        style={{
+                          backgroundColor: 'var(--btn-primary-bg)',
+                          color: 'var(--btn-primary-text)',
+                        }}
+                      >
+                        Exitwest Free Course
+                      </span>
+                      <span
+                        className="font-mono-num rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                        style={{ border: '1px solid var(--border-hairline)' }}
+                      >
+                        SB + WB
+                      </span>
+                      {exitwestExists && (
+                        <span className="font-mono-num text-[10px] text-[var(--accent-emerald)]">
+                          Saved
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="font-mono-num text-[10px] font-medium text-[var(--text-secondary)]">
+                        EN · A1
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--text-primary)]" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      AEF Starter (3rd Ed.) · Files 1–12
+                    </p>
+                    <p className="font-mono-num mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {EXITWEST_AEF_STARTER_BOOK.lessons.length} sections · {exitwestWordCount}{' '}
+                      words · {exitwestWorkbookCount} workbook drills
+                    </p>
+                  </div>
+                </button>
+              </div>
+
               {/* 4 Offline Starter Books */}
               <div className="space-y-2">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   Offline Starter Books
                 </p>
                 <div className="space-y-1.5">
-                  {LANGUAGE_STARTER_BOOKS.map((book) => {
+                  {coreStarterBooks.map((book) => {
                     const wordCount = book.lessons.reduce(
                       (sum, lesson) => sum + lesson.vocabItems.length,
                       0

@@ -21,7 +21,7 @@ import {
   materializeExtractedVocab,
   type ExtractedChapterPayload,
 } from '@/lib/chapterExtractor';
-import { extractTextFromFile } from '@/lib/pdfExtract';
+import { extractTextFromFile, mapLanguageToOcrLang } from '@/lib/pdfExtract';
 import { useStepifyStore } from '@/store/useStepifyStore';
 import type { RoadmapCategory } from '@/types/stepify';
 
@@ -51,6 +51,8 @@ export function ChapterImportModal({
   const [endPage, setEndPage] = useState('');
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [truncatedNotice, setTruncatedNotice] = useState(false);
+  const [usedOcr, setUsedOcr] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState('');
 
   const [rawText, setRawText] = useState('');
   const [customTitleHint, setCustomTitleHint] = useState('');
@@ -84,6 +86,8 @@ export function ChapterImportModal({
     setSelectedFile(null);
     setPageCount(null);
     setTruncatedNotice(false);
+    setUsedOcr(false);
+    setOcrProgress('');
     setRawText('');
     setCustomTitleHint('');
     setError(null);
@@ -94,6 +98,8 @@ export function ChapterImportModal({
     setError(null);
     setPreview(null);
     setIsReadingFile(true);
+    setUsedOcr(false);
+    setOcrProgress('Extracting text client-side...');
 
     try {
       const startNum = startPage.trim() ? Number(startPage) : undefined;
@@ -101,11 +107,14 @@ export function ChapterImportModal({
       const result = await extractTextFromFile(file, {
         startPage: startNum,
         endPage: endNum,
+        ocrLang: mapLanguageToOcrLang(targetLanguage),
+        onProgress: (status) => setOcrProgress(status),
       });
 
       setSelectedFile(file);
       setPageCount(result.pageCount);
       setTruncatedNotice(result.truncated);
+      setUsedOcr(Boolean(result.usedOcr));
       setRawText(result.text);
 
       if (!customTitleHint.trim()) {
@@ -116,6 +125,7 @@ export function ChapterImportModal({
       setError(err instanceof Error ? err.message : 'Could not extract text from file.');
     } finally {
       setIsReadingFile(false);
+      setOcrProgress('');
     }
   };
 
@@ -402,19 +412,19 @@ export function ChapterImportModal({
                       )}
                       <span className="mt-2 text-xs font-medium text-[var(--text-primary)]">
                         {isReadingFile
-                          ? 'Extracting text client-side...'
+                          ? ocrProgress || 'Extracting text client-side...'
                           : selectedFile
                             ? selectedFile.name
-                            : 'Drop a .pdf, .txt, or .md file here, or click to browse'}
+                            : 'Drop a .pdf, page image (.png/.jpg/.webp), .txt, or .md file'}
                       </span>
                       <span className="font-mono-num mt-1 text-[11px] text-[var(--text-muted)]">
                         {rawText
-                          ? `${rawText.length.toLocaleString()} chars extracted${pageCount ? ` · ${pageCount} total PDF pages` : ''}${truncatedNotice ? ' (trimmed to 12k chars)' : ''}`
-                          : 'PDFs are parsed locally in your browser · capped at 15 pages / 12k chars'}
+                          ? `${rawText.length.toLocaleString()} chars extracted${usedOcr ? ' · OCR' : ''}${pageCount ? ` · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}` : ''}${truncatedNotice ? ' (trimmed to budget)' : ''}`
+                          : 'Parsed locally in your browser · automatic OCR fallback for scanned PDFs & images'}
                       </span>
                       <input
                         type="file"
-                        accept=".pdf,.txt,.md,.markdown"
+                        accept=".pdf,.txt,.md,.markdown,.png,.jpg,.jpeg,.webp"
                         className="hidden"
                         onChange={(e) => {
                           const picked = e.target.files?.[0];

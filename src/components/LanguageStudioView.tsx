@@ -7,6 +7,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
+  ExternalLink,
   FileUp,
   Gamepad2,
   GraduationCap,
@@ -23,6 +25,7 @@ import { ChapterImportModal } from '@/components/ChapterImportModal';
 import { InteractiveReaderView } from '@/components/InteractiveReaderView';
 import { type ArcadeScope, LanguageArcadeView } from '@/components/LanguageArcadeView';
 import { QuizModal } from '@/components/QuizModal';
+import { WorkbookPracticeView } from '@/components/WorkbookPracticeView';
 import { splitBilingualMeaning } from '@/lib/arcade';
 import { isSpeechSupported, speakText, stopSpeech } from '@/lib/speech';
 import { useStepifyStore } from '@/store/useStepifyStore';
@@ -78,9 +81,9 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
   const [selectedChapterId, setSelectedChapterId] = useState<string>(
     book.tasks[0]?.id || ''
   );
-  const [contentTab, setContentTab] = useState<'vocab' | 'grammar' | 'arcade' | 'mistakes'>(
-    'vocab'
-  );
+  const [contentTab, setContentTab] = useState<
+    'vocab' | 'grammar' | 'workbook' | 'arcade' | 'mistakes'
+  >('vocab');
   const [arcadeInitialScope, setArcadeInitialScope] = useState<ArcadeScope>('book');
   const [autoStartMistakes, setAutoStartMistakes] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<0.75 | 1>(1);
@@ -138,6 +141,7 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
 
   const activeVocab = activeChapter?.vocabItems || [];
   const activeMasteredCount = activeVocab.filter((v) => v.mastered).length;
+  const activeWorkbook = activeChapter?.workbookExercises || [];
 
   const bookMistakes = useMemo(
     () =>
@@ -242,6 +246,17 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
             >
               {targetLang.toUpperCase()} · {bookLevel}
             </span>
+            {book.languageMeta?.partnerTag && (
+              <span
+                className="rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                {book.languageMeta.partnerTag}
+              </span>
+            )}
           </div>
           {book.languageMeta?.description && (
             <p dir="auto" className="truncate text-xs text-[var(--text-muted)]">
@@ -526,6 +541,24 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {activeChapter.lessonUrl &&
+                    (activeChapter.lessonUrl.startsWith('https://') ||
+                      activeChapter.lessonUrl.startsWith('http://')) && (
+                      <a
+                        href={activeChapter.lessonUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-hover)]"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          border: '1px solid var(--border-hairline)',
+                        }}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Watch Lesson</span>
+                      </a>
+                    )}
+
                   <button
                     type="button"
                     onClick={() => setQuizOpen(true)}
@@ -611,6 +644,30 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
                   >
                     <BookOpen className="h-3.5 w-3.5" />
                     <span>Grammar &amp; Reading</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={contentTab === 'workbook'}
+                    onClick={() => setContentTab('workbook')}
+                    className="inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors"
+                    style={{
+                      backgroundColor:
+                        contentTab === 'workbook' ? 'var(--bg-surface-hover)' : 'transparent',
+                      color:
+                        contentTab === 'workbook'
+                          ? 'var(--text-primary)'
+                          : 'var(--text-muted)',
+                    }}
+                  >
+                    <ClipboardCheck className="h-3.5 w-3.5" />
+                    <span>Workbook</span>
+                    {activeWorkbook.length > 0 && (
+                      <span className="font-mono-num text-[10px] opacity-75">
+                        ({activeWorkbook.length})
+                      </span>
+                    )}
                   </button>
 
                   <button
@@ -993,6 +1050,15 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
                     </div>
                   )}
                 </div>
+              ) : contentTab === 'workbook' ? (
+                <WorkbookPracticeView
+                  bookId={book.id}
+                  chapterId={activeChapter.id}
+                  chapterTitle={activeChapter.title}
+                  targetLanguage={targetLang}
+                  exercises={activeWorkbook}
+                  vocabItems={activeVocab}
+                />
               ) : contentTab === 'arcade' ? (
                 <LanguageArcadeView
                   book={book}

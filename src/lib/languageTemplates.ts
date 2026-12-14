@@ -1,3 +1,4 @@
+import { EXITWEST_AEF_STARTER_BOOK } from '@/lib/exitwest';
 import { generateId } from '@/lib/utils';
 import type {
   Difficulty,
@@ -5,6 +6,7 @@ import type {
   RoadmapCategory,
   TaskItem,
   VocabItem,
+  WorkbookExercise,
 } from '@/types/stepify';
 
 export interface LanguageLessonSeed {
@@ -15,6 +17,8 @@ export interface LanguageLessonSeed {
   grammarSummary: string;
   readingPassage: string;
   vocabItems: Array<Omit<VocabItem, 'id' | 'mastered'>>;
+  workbookExercises?: WorkbookExercise[];
+  lessonUrl?: string;
 }
 
 export interface LanguageBookTemplate {
@@ -583,7 +587,10 @@ export const LANGUAGE_STARTER_BOOKS: LanguageBookTemplate[] = [
       },
     ],
   },
+  EXITWEST_AEF_STARTER_BOOK,
 ];
+
+export { EXITWEST_AEF_STARTER_BOOK };
 
 /**
  * Instantiates a validated, Dexie-ready `RoadmapCategory` from an offline language book template.
@@ -613,6 +620,12 @@ export function instantiateLanguageBookFromTemplate(
     createdAt: now + idx,
     grammarSummary: lesson.grammarSummary,
     readingPassage: lesson.readingPassage,
+    lessonUrl: lesson.lessonUrl,
+    workbookExercises: lesson.workbookExercises?.map((ex) => ({
+      ...ex,
+      options: ex.options ? [...ex.options] : undefined,
+      acceptedAnswers: ex.acceptedAnswers ? [...ex.acceptedAnswers] : undefined,
+    })),
     vocabItems: lesson.vocabItems.map((v) => ({
       ...v,
       id: generateId('voc'),
