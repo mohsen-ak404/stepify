@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
   DifficultySchema,
+  GeneratedQuizSchema,
   RoadmapDomainCategorySchema,
   TaskPrioritySchema,
 } from '@/lib/schemas';
@@ -190,9 +191,12 @@ export async function POST(req: NextRequest) {
   }
 
   const action = body.action;
-  if (action !== 'test' && action !== 'generate-roadmap') {
+  if (action !== 'test' && action !== 'generate-roadmap' && action !== 'generate-quiz') {
     return NextResponse.json(
-      { ok: false, error: 'Unsupported action. Expected "test" or "generate-roadmap".' },
+      {
+        ok: false,
+        error: 'Unsupported action. Expected "test", "generate-roadmap", or "generate-quiz".',
+      },
       { status: 400 }
     );
   }
@@ -242,6 +246,146 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, model: resolvedModel });
+  }
+
+  /* ---------- ACTION: GENERATE QUIZ ---------- */
+  if (action === 'generate-quiz') {
+    const roadmapTitle =
+      typeof body.roadmapTitle === 'string' && body.roadmapTitle.trim()
+        ? body.roadmapTitle.trim()
+        : 'Learning Roadmap';
+    const taskTitle = typeof body.taskTitle === 'string' ? body.taskTitle.trim() : '';
+    if (!taskTitle) {
+      return NextResponse.json(
+        { ok: false, error: 'Please provide a taskTitle to generate a quiz.' },
+        { status: 400 }
+      );
+    }
+
+    const taskDescription =
+      typeof body.taskDescription === 'string' ? body.taskDescription.trim() : '';
+    const difficulty =
+      typeof body.difficulty === 'string' ? body.difficulty.trim().toLowerCase() : 'medium';
+    const rawCount = Number(body.questionCount);
+    const questionCount =
+      Number.isFinite(rawCount) && rawCount >= 1 && rawCount <= 10 ? Math.round(rawCount) : 4;
+    const language =
+      typeof body.language === 'string' && body.language.trim()
+        ? body.language.trim()
+        : 'English';
+
+    const quizSystemPrompt = [
+      'You are an expert technical educator creating concise diagnostic quizzes.',
+      'Return ONLY a single valid JSON object matching the exact schema below—no markdown fences, no commentary.',
+      'Schema:',
+      '{',
+      '  "topic": string,',
+      '  "questions": [',
+      '    {',
+      '      "id": string (e.g. "q1", "q2"),',
+      '      "type": "mcq" | "true_false" | "code_output",',
+      '      "question": string,',
+      '      "codeSnippet": string (optional, only include for code_output or code-heavy questions),',
+      '      "options": string[] (4 options for mcq/code_output; 2 options ["True", "False"] or localized equivalents for true_false),',
+      '      "correctIndex": number (0-based integer index into options),',
+      '      "explanation": string (clear 1-2 sentence explanation of why the answer is right),',
+      '      "difficulty": "easy" | "medium" | "hard"',
+      '    }',
+      '  ]',
+      '}',
+      'Rules:',
+      `- Generate exactly ${questionCount} questions testing practical understanding of the topic.`,
+      '- Mix "mcq", "true_false", and "code_output" (include "code_output" with a short "codeSnippet" whenever the topic involves programming or syntax).',
+      '- Ensure "correctIndex" is strictly < options.length.',
+      `- Write all questions, options, and explanations in ${language}.`,
+    ].join('\n');
+
+    const quizUserPrompt = [
+      `Roadmap Context: ${roadmapTitle}`,
+      `Topic / Step: ${taskTitle}`,
+      taskDescription ? `Notes / Context: ${taskDescription}` : '',
+      `Target Difficulty: ${difficulty}`,
+      `Question Count: ${questionCount}`,
+      `Output Language: ${language}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const quizCompletion = await callChatCompletions({
+      baseUrl: resolvedBaseUrl,
+      apiKey: resolvedApiKey,
+      model: resolvedModel,
+      messages: [
+        { role: 'system', content: quizSystemPrompt },
+        { role: 'user', content: quizUserPrompt },
+      ],
+      maxTokens: 2400,
+      temperature: 0.3,
+      timeoutMs: 45_000,
+    });
+
+    if (!quizCompletion.ok) {
+      return NextResponse.json(
+        { ok: false, error: quizCompletion.error },
+        { status: quizCompletion.status }
+      );
+    }
+
+    const strippedQuiz = stripJsonCodeFences(quizCompletion.content);
+    let rawQuizParsed: unknown;
+    try {
+      rawQuizParsed = JSON.parse(strippedQuiz);
+    } catch {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            'The AI model did not return valid JSON for the quiz. Try regenerating or switching models.',
+        },
+        { status: 422 }
+      );
+    }
+
+    // Normalize minor model casing/missing id before strict Zod validation
+    if (rawQuizParsed && typeof rawQuizParsed === 'object' && !Array.isArray(rawQuizParsed)) {
+      const obj = rawQuizParsed as Record<string, unknown>;
+      if (Array.isArray(obj.questions)) {
+        obj.questions = obj.questions.map((q, idx) => {
+          if (!q || typeof q !== 'object') return q;
+          const qObj = q as Record<string, unknown>;
+          return {
+            ...qObj,
+            id: typeof qObj.id === 'string' && qObj.id.trim() ? qObj.id.trim() : `q_${idx + 1}`,
+            type:
+              typeof qObj.type === 'string' ? qObj.type.trim().toLowerCase() : 'mcq',
+            difficulty:
+              typeof qObj.difficulty === 'string'
+                ? qObj.difficulty.trim().toLowerCase()
+                : 'medium',
+          };
+        });
+      }
+    }
+
+    const validatedQuiz = GeneratedQuizSchema.safeParse(rawQuizParsed);
+    if (!validatedQuiz.success) {
+      const issueSummary = validatedQuiz.error.issues
+        .slice(0, 3)
+        .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
+        .join('; ');
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `AI quiz response did not match schema (${issueSummary}). Try regenerating.`,
+        },
+        { status: 422 }
+      );
+    }
+
+    return NextResponse.json({
+      ok: true,
+      quiz: validatedQuiz.data,
+    });
   }
 
   /* ---------- ACTION: GENERATE ROADMAP ---------- */

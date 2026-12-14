@@ -116,6 +116,35 @@ export const QuizResultSchema = z.object({
   completedAt: z.number(),
 });
 
+/* ==================== AI QUIZ GENERATION SCHEMAS ==================== */
+
+export const QuizQuestionTypeSchema = z.enum(['mcq', 'true_false', 'code_output']);
+
+export const QuizQuestionSchema = z
+  .object({
+    id: z.string().min(1),
+    type: QuizQuestionTypeSchema,
+    question: z.string().min(1),
+    codeSnippet: z.string().optional(),
+    options: z.array(z.string().min(1)).min(2).max(6),
+    correctIndex: z.number().int().nonnegative(),
+    explanation: z.string().min(1),
+    difficulty: DifficultySchema.default('medium'),
+  })
+  .refine((q) => q.correctIndex < q.options.length, {
+    message: 'correctIndex must be within options bounds',
+    path: ['correctIndex'],
+  });
+
+export const GeneratedQuizSchema = z.object({
+  topic: z.string().min(1),
+  questions: z.array(QuizQuestionSchema).min(1).max(10),
+});
+
+export type QuizQuestionType = z.infer<typeof QuizQuestionTypeSchema>;
+export type QuizQuestion = z.infer<typeof QuizQuestionSchema>;
+export type GeneratedQuiz = z.infer<typeof GeneratedQuizSchema>;
+
 export const RoadmapSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),

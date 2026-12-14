@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Book,
   BookOpen,
+  Brain,
   Check,
   Clock,
   Dumbbell,
@@ -23,11 +24,14 @@ import {
   X,
   Youtube,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { QuizModal } from '@/components/QuizModal';
+import { getQuizResults } from '@/lib/db';
 import { formatDomain, normalizeUrl } from '@/lib/utils';
 import { useStepifyStore } from '@/store/useStepifyStore';
 import type {
   Difficulty,
+  QuizResult,
   ResourceType,
   ReviewInterval,
   RoadmapCategory,
@@ -94,6 +98,9 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
   const [resUrl, setResUrl] = useState('');
   const [resType, setResType] = useState<ResourceType>('docs');
   const [prereqsOpen, setPrereqsOpen] = useState(false);
+  const [quizOpen, setQuizOpen] = useState(false);
+  const [quizHistory, setQuizHistory] = useState<QuizResult[]>([]);
+  const [quizRefreshKey, setQuizRefreshKey] = useState(0);
 
   const selectedNodeId = useStepifyStore((s) => s.selectedNodeId);
   const setSelectedNodeId = useStepifyStore((s) => s.setSelectedNodeId);
@@ -119,6 +126,34 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
   const upNextId = category.tasks.find((t) => !t.completed)?.id || null;
   const validUrl = task ? normalizeUrl(task.url) : '';
   const locked = task ? isTaskLocked(category.id, task.id) : false;
+
+  useEffect(() => {
+    let active = true;
+    if (!task) {
+      setQuizHistory([]);
+      return;
+    }
+    void getQuizResults(category.id, task.id).then((results) => {
+      if (active) setQuizHistory(results);
+    });
+    return () => {
+      active = false;
+    };
+  }, [category.id, task?.id, quizRefreshKey]);
+
+  const bestQuiz = quizHistory.reduce<{ pct: number; score: number; total: number } | null>(
+    (best, attempt) => {
+      const pct =
+        attempt.totalQuestions > 0
+          ? Math.round((attempt.score / attempt.totalQuestions) * 100)
+          : 0;
+      if (!best || pct > best.pct) {
+        return { pct, score: attempt.score, total: attempt.totalQuestions };
+      }
+      return best;
+    },
+    null
+  );
 
   const effectiveStatus: TaskStatus = task
     ? task.status || (task.completed ? 'completed' : 'pending')
@@ -166,8 +201,9 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
   };
 
   return (
-    <AnimatePresence>
-      {task && (
+    <>
+      <AnimatePresence>
+        {task && (
         <>
           <motion.div
             initial={{ opacity: 0 }}
@@ -799,6 +835,34 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
                 />
               </div>
 
+              {/* Knowledge Check (AI Quiz & Dexie History) */}
+              <div
+                className="rounded-md p-3"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                    <Brain className="h-3.5 w-3.5" />
+                    Knowledge Check
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQuizOpen(true)}
+                    className="btn-primary rounded px-2.5 py-1 text-[11px] font-semibold"
+                  >
+                    Start Quiz
+                  </button>
+                </div>
+                <p className="font-mono-num mt-2 text-[11px] text-[var(--text-muted)]">
+                  {bestQuiz
+                    ? `Best Score: ${bestQuiz.score}/${bestQuiz.total} (${bestQuiz.pct}%) · Attempts: ${quizHistory.length}`
+                    : 'Not tested yet'}
+                </p>
+              </div>
+
               {/* Spaced Repetition Review Queue */}
               <div
                 className="rounded-md p-3"
@@ -912,7 +976,22 @@ export function NodeDrawer({ category }: NodeDrawerProps) {
             </div>
           </motion.aside>
         </>
+        )}
+      </AnimatePresence>
+
+      {task && (
+        <QuizModal
+          isOpen={quizOpen}
+          onClose={() => setQuizOpen(false)}
+          roadmapId={category.id}
+          roadmapTitle={category.name}
+          taskId={task.id}
+          taskTitle={task.title}
+          taskDescription={task.description || task.note}
+          difficulty={task.difficulty}
+          onQuizSaved={() => setQuizRefreshKey((k) => k + 1)}
+        />
       )}
-    </AnimatePresence>
+    </>
   );
 }
