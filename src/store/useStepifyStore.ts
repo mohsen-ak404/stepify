@@ -4,6 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { STARTER_TEMPLATES } from '@/data/templates';
 import { dexieStorage } from '@/lib/db';
 import { migrateTaskInlinePhase } from '@/lib/parser';
+import { calculateSm2, type ReviewRating } from '@/lib/sm2';
 import { addDaysISO, generateId, getTodayISO } from '@/lib/utils';
 import type {
   ActivityLog,
@@ -120,6 +121,8 @@ interface StepifyStore extends StepifyPersistedData {
   deleteResource: (roadmapId: string, taskId: string, resourceId: string) => void;
   setTaskPrerequisites: (roadmapId: string, taskId: string, prerequisiteIds: string[]) => void;
   isTaskLocked: (roadmapId: string, taskId: string) => boolean;
+  recordTaskReview: (roadmapId: string, taskId: string, rating: ReviewRating) => void;
+  scheduleTaskReview: (roadmapId: string, taskId: string, daysFromNow?: number) => void;
 
   // Backup portability
   replaceAllData: (data: Partial<StepifyPersistedData>) => void;
@@ -205,6 +208,15 @@ function createSeedData(): StepifyPersistedData {
       completedAt: completedDate,
       reviewIntervalDays: idx === 1 ? 3 : null,
       reviewDueAt: idx === 1 ? todayIso : null,
+      reviewData:
+        idx === 1
+          ? {
+              interval: 3,
+              repetitions: 1,
+              easeFactor: 2.5,
+              nextReviewDate: todayIso,
+            }
+          : undefined,
       createdAt: now - (jsTpl.tasks.length - idx) * 1000,
     };
   });
@@ -659,35 +671,102 @@ export const useStepifyStore = create<StepifyStore>()(
               if (cat.id !== categoryId) return cat;
               return {
                 ...cat,
+                updatedAt: Date.now(),
                 tasks: cat.tasks.map((t) => {
                   if (t.id !== taskId) return t;
+                  const nextDate = intervalDays ? addDaysISO(new Date(), intervalDays) : null;
                   return {
                     ...t,
                     reviewIntervalDays: intervalDays,
-                    reviewDueAt: intervalDays ? addDaysISO(new Date(), intervalDays) : null,
+                    reviewDueAt: nextDate,
+                    reviewData: intervalDays
+                      ? {
+                          interval: intervalDays,
+                          repetitions: t.reviewData?.repetitions ?? 0,
+                          easeFactor: t.reviewData?.easeFactor ?? 2.5,
+                          nextReviewDate: nextDate!,
+                        }
+                      : undefined,
                   };
                 }),
               };
             }),
           })),
 
-        markReviewed: (categoryId, taskId) =>
-          set((state) => ({
-            categories: state.categories.map((cat) => {
-              if (cat.id !== categoryId) return cat;
+        markReviewed: (categoryId, taskId) => {
+          get().recordTaskReview(categoryId, taskId, 'good');
+        },
+
+        recordTaskReview: (roadmapId, taskId, rating) => {
+          const today = getTodayISO();
+          set((state) => {
+            const nextLog = { ...state.activityLog };
+            nextLog[today] = (nextLog[today] || 0) + 1;
+
+            const nextCategories = state.categories.map((cat) => {
+              if (cat.id !== roadmapId) return cat;
               return {
                 ...cat,
+                updatedAt: Date.now(),
+                tasks: cat.tasks.map((task) => {
+                  if (task.id !== taskId) return task;
+                  const nextReviewData = calculateSm2(task.reviewData, rating);
+                  let nextStatus = task.status || (task.completed ? 'completed' : 'pending');
+                  let nextCompleted = task.completed;
+                  let nextCompletedAt = task.completedAt;
+
+                  if (rating === 'again') {
+                    nextStatus = 'needs_review';
+                  } else if (nextStatus === 'needs_review') {
+                    nextStatus = 'completed';
+                    nextCompleted = true;
+                    nextCompletedAt = task.completedAt || today;
+                  }
+
+                  return {
+                    ...task,
+                    status: nextStatus,
+                    completed: nextCompleted,
+                    completedAt: nextCompletedAt,
+                    reviewData: nextReviewData,
+                    reviewDueAt: nextReviewData.nextReviewDate ?? null,
+                  };
+                }),
+              };
+            });
+
+            return { categories: nextCategories, activityLog: nextLog };
+          });
+        },
+
+        scheduleTaskReview: (roadmapId, taskId, daysFromNow = 1) => {
+          const safeDays = Math.max(0, Math.round(daysFromNow));
+          const nextDate = addDaysISO(new Date(), safeDays);
+          set((state) => ({
+            categories: state.categories.map((cat) => {
+              if (cat.id !== roadmapId) return cat;
+              return {
+                ...cat,
+                updatedAt: Date.now(),
                 tasks: cat.tasks.map((t) => {
                   if (t.id !== taskId) return t;
-                  const nextInterval = t.reviewIntervalDays || 3;
                   return {
                     ...t,
-                    reviewDueAt: addDaysISO(new Date(), nextInterval),
+                    reviewIntervalDays:
+                      safeDays === 3 || safeDays === 7 ? safeDays : t.reviewIntervalDays,
+                    reviewDueAt: nextDate,
+                    reviewData: {
+                      interval: safeDays,
+                      repetitions: t.reviewData?.repetitions ?? 0,
+                      easeFactor: t.reviewData?.easeFactor ?? 2.5,
+                      nextReviewDate: nextDate,
+                    },
                   };
                 }),
               };
             }),
-          })),
+          }));
+        },
 
         /* ==================== V2 TASK ACTIONS ==================== */
 

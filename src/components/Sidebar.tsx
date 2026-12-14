@@ -16,7 +16,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AiSettingsModal } from '@/components/AiSettingsModal';
+import { ReviewSessionModal } from '@/components/ReviewSessionModal';
 import { AI_CONFIG_CHANGE_EVENT, hasAiKey } from '@/lib/aiConfig';
+import { getDueReviewItems } from '@/lib/sm2';
 import { calculateStreak, getTodayISO } from '@/lib/utils';
 import { useStepifyStore } from '@/store/useStepifyStore';
 import type { RoadmapCategory, ThemeMode } from '@/types/stepify';
@@ -46,6 +48,7 @@ export function Sidebar({
 }: SidebarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [aiConfigured, setAiConfigured] = useState(false);
 
   useEffect(() => {
@@ -70,13 +73,7 @@ export function Sidebar({
   const pushToast = useStepifyStore((s) => s.pushToast);
 
   const streak = calculateStreak(activityLog);
-  const todayIso = getTodayISO();
-
-  const dueReviews = categories.flatMap((cat) =>
-    cat.tasks
-      .filter((t) => t.completed && t.reviewDueAt && t.reviewDueAt <= todayIso)
-      .map((task) => ({ category: cat, task }))
-  );
+  const dueReviews = getDueReviewItems(categories);
 
   const handleExportJson = () => {
     const state = useStepifyStore.getState();
@@ -318,10 +315,10 @@ export function Sidebar({
             })
           )}
 
-          {/* Due for Review Queue */}
+          {/* Due for Review Queue (SM-2) */}
           {dueReviews.length > 0 && (
             <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--border-hairline)' }}>
-              <div className="mb-1.5 flex items-center justify-between px-2">
+              <div className="mb-2 flex items-center justify-between px-2">
                 <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   <RotateCcw className="h-3 w-3" />
                   Due for Review
@@ -330,8 +327,21 @@ export function Sidebar({
                   {dueReviews.length}
                 </span>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setReviewModalOpen(true);
+                  onCloseMobile();
+                }}
+                className="btn-primary mb-2 flex w-full items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Start Review ({dueReviews.length})</span>
+              </button>
+
               <div className="space-y-0.5">
-                {dueReviews.slice(0, 4).map(({ category, task }) => (
+                {dueReviews.slice(0, 4).map(({ roadmapId, task }) => (
                   <div
                     key={task.id}
                     className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs hover:bg-[var(--bg-surface-hover)]"
@@ -339,7 +349,7 @@ export function Sidebar({
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveCategory(category.id);
+                        setActiveCategory(roadmapId);
                         if (viewMode === 'roadmap') {
                           setSelectedNodeId(task.id);
                         }
@@ -353,7 +363,7 @@ export function Sidebar({
                     <button
                       type="button"
                       onClick={() => {
-                        markReviewed(category.id, task.id);
+                        markReviewed(roadmapId, task.id);
                         pushToast({ message: 'Reviewed! Next review scheduled.', type: 'success' });
                       }}
                       className="shrink-0 text-[11px] font-medium text-[var(--accent-emerald)] hover:underline"
@@ -474,6 +484,12 @@ export function Sidebar({
       <AiSettingsModal
         isOpen={aiSettingsOpen}
         onClose={() => setAiSettingsOpen(false)}
+      />
+
+      <ReviewSessionModal
+        isOpen={reviewModalOpen}
+        dueItems={dueReviews}
+        onClose={() => setReviewModalOpen(false)}
       />
     </>
   );
