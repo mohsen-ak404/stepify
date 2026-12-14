@@ -7,17 +7,20 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  FileUp,
   Gamepad2,
   GraduationCap,
   Layers,
   Play,
   Plus,
   RotateCcw,
-  Square,
   Trash2,
   Volume2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { AiSettingsModal } from '@/components/AiSettingsModal';
+import { ChapterImportModal } from '@/components/ChapterImportModal';
+import { InteractiveReaderView } from '@/components/InteractiveReaderView';
 import { type ArcadeScope, LanguageArcadeView } from '@/components/LanguageArcadeView';
 import { QuizModal } from '@/components/QuizModal';
 import { splitBilingualMeaning } from '@/lib/arcade';
@@ -84,6 +87,8 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
   const [speechSupported, setSpeechSupported] = useState(false);
   const [expandedCardIds, setExpandedCardIds] = useState<Record<string, boolean>>({});
   const [quizOpen, setQuizOpen] = useState(false);
+  const [chapterImportOpen, setChapterImportOpen] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
 
   // Add Chapter inline state
   const [addChapterOpen, setAddChapterOpen] = useState(false);
@@ -327,7 +332,7 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
             borderRight: '1px solid var(--border-hairline)',
           }}
         >
-          <div className="mb-2.5 flex items-center justify-between px-1">
+          <div className="mb-2 flex items-center justify-between px-1">
             <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
               Chapters ({book.tasks.length})
             </span>
@@ -340,6 +345,19 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
               <span>Add Chapter</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setChapterImportOpen(true)}
+            className="mb-3 flex w-full items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-hover)]"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-hairline)',
+            }}
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            <span>Import Chapter (PDF / Text)</span>
+          </button>
 
           {addChapterOpen && (
             <form
@@ -1121,92 +1139,33 @@ export function LanguageStudioView({ book }: LanguageStudioViewProps) {
                   )}
                 </div>
               ) : (
-                /* Grammar & Reading Tab */
-                <div className="space-y-4">
-                  <section
-                    className="rounded-lg p-5"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      border: '1px solid var(--border-hairline)',
-                    }}
-                  >
-                    <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                      Grammar Summary
-                    </h3>
-                    {activeChapter.grammarSummary?.trim() ? (
-                      <p
-                        dir="auto"
-                        className="mt-3 text-sm leading-relaxed text-[var(--text-primary)]"
-                      >
-                        {activeChapter.grammarSummary}
-                      </p>
-                    ) : (
-                      <p className="mt-3 text-xs text-[var(--text-muted)]">
-                        No grammar notes added for this chapter yet.
-                      </p>
-                    )}
-                  </section>
-
-                  <section
-                    className="rounded-lg p-5"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      border: '1px solid var(--border-hairline)',
-                    }}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                        Reading Passage
-                      </h3>
-
-                      {activeChapter.readingPassage?.trim() && (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={!speechSupported}
-                            onClick={() => handleSpeak(activeChapter.readingPassage!)}
-                            className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
-                          >
-                            <Volume2 className="h-3.5 w-3.5" />
-                            <span>Listen to Passage ({playbackRate}x)</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={stopSpeech}
-                            className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-                            style={{ border: '1px solid var(--border-hairline)' }}
-                            title="Stop playback"
-                            aria-label="Stop audio playback"
-                          >
-                            <Square className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {activeChapter.readingPassage?.trim() ? (
-                      <p
-                        dir="auto"
-                        className="mt-4 rounded-md p-4 text-[15px] leading-7 text-[var(--text-primary)]"
-                        style={{
-                          backgroundColor: 'var(--bg-input)',
-                          border: '1px solid var(--border-hairline)',
-                        }}
-                      >
-                        {activeChapter.readingPassage}
-                      </p>
-                    ) : (
-                      <p className="mt-3 text-xs text-[var(--text-muted)]">
-                        No reading passage included for this chapter yet.
-                      </p>
-                    )}
-                  </section>
-                </div>
+                /* Grammar & Reading Interactive Studio */
+                <InteractiveReaderView
+                  book={book}
+                  chapter={activeChapter}
+                  playbackRate={playbackRate}
+                  onOpenAiSettings={() => setAiSettingsOpen(true)}
+                />
               )}
             </div>
           )}
         </main>
       </div>
+
+      <ChapterImportModal
+        isOpen={chapterImportOpen}
+        book={book}
+        onClose={() => setChapterImportOpen(false)}
+        onChapterAdded={(id) => {
+          setSelectedChapterId(id);
+          setContentTab('vocab');
+        }}
+      />
+
+      <AiSettingsModal
+        isOpen={aiSettingsOpen}
+        onClose={() => setAiSettingsOpen(false)}
+      />
 
       {activeChapter && (
         <QuizModal

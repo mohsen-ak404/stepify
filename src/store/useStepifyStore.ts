@@ -202,6 +202,16 @@ interface StepifyStore extends StepifyPersistedData {
       readingPassage?: string;
     }
   ) => string | null;
+  addExtractedChapter: (
+    bookId: string,
+    input: {
+      chapterTitle: string;
+      phase?: string;
+      vocabItems: VocabItem[];
+      grammarSummary?: string;
+      readingPassage?: string;
+    }
+  ) => string | null;
   addVocabItem: (
     bookId: string,
     chapterTaskId: string,
@@ -1341,7 +1351,17 @@ export const useStepifyStore = create<StepifyStore>()(
         },
 
         addLanguageChapter: (bookId, input) => {
-          const title = input.title.trim();
+          return get().addExtractedChapter(bookId, {
+            chapterTitle: input.title,
+            phase: input.phase,
+            vocabItems: [],
+            grammarSummary: input.grammarSummary,
+            readingPassage: input.readingPassage,
+          });
+        },
+
+        addExtractedChapter: (bookId, input) => {
+          const title = input.chapterTitle.trim();
           if (!title) return null;
           const chapterId = generateId('task');
           const now = Date.now();
@@ -1360,7 +1380,7 @@ export const useStepifyStore = create<StepifyStore>()(
                 status: 'pending',
                 priority: 'medium',
                 difficulty: 'medium',
-                estimatedMinutes: 20,
+                estimatedMinutes: Math.max(15, Math.min(60, input.vocabItems.length * 3 || 20)),
                 note: input.grammarSummary?.trim() || '',
                 url: '',
                 description: input.grammarSummary?.trim() || undefined,
@@ -1371,7 +1391,7 @@ export const useStepifyStore = create<StepifyStore>()(
                 reviewIntervalDays: null,
                 reviewDueAt: null,
                 createdAt: now,
-                vocabItems: [],
+                vocabItems: input.vocabItems,
                 grammarSummary: input.grammarSummary?.trim() || undefined,
                 readingPassage: input.readingPassage?.trim() || undefined,
               };
