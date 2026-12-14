@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  CalendarDays,
   CheckSquare,
   Compass,
   Download,
@@ -60,11 +61,13 @@ export function Sidebar({
 
   const categories = useStepifyStore((s) => s.categories);
   const activeCategoryId = useStepifyStore((s) => s.activeCategoryId);
+  const isPlannerView = useStepifyStore((s) => s.isPlannerView);
   const theme = useStepifyStore((s) => s.theme);
   const activityLog = useStepifyStore((s) => s.activityLog);
   const viewMode = useStepifyStore((s) => s.viewMode);
 
   const setActiveCategory = useStepifyStore((s) => s.setActiveCategory);
+  const setPlannerView = useStepifyStore((s) => s.setPlannerView);
   const deleteCategory = useStepifyStore((s) => s.deleteCategory);
   const setTheme = useStepifyStore((s) => s.setTheme);
   const markReviewed = useStepifyStore((s) => s.markReviewed);
@@ -87,6 +90,8 @@ export function Sidebar({
         viewMode: state.viewMode,
         theme: state.theme,
         activityLog: state.activityLog,
+        dailyGoalMinutes: state.dailyGoalMinutes,
+        plannedTasksByDate: state.plannedTasksByDate,
       },
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -199,6 +204,27 @@ export function Sidebar({
           </button>
         </div>
 
+        {/* Daily Planner Primary Tab */}
+        <div className="px-2 pt-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPlannerView(true);
+              onCloseMobile();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors hover:bg-[var(--bg-surface-hover)]"
+            style={{
+              backgroundColor: isPlannerView ? 'var(--bg-surface-hover)' : undefined,
+              color: isPlannerView ? 'var(--text-primary)' : 'var(--text-secondary)',
+              fontWeight: isPlannerView ? 500 : 400,
+            }}
+            aria-current={isPlannerView ? 'page' : undefined}
+          >
+            <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+            <span>Daily Planner</span>
+          </button>
+        </div>
+
         {/* Roadmaps Header */}
         <div className="flex items-center justify-between px-4 pt-3.5 pb-1.5">
           <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
@@ -242,7 +268,7 @@ export function Sidebar({
             categories.map((cat) => {
               const total = cat.tasks.length;
               const done = cat.tasks.filter((t) => t.completed).length;
-              const isActive = cat.id === activeCategoryId;
+              const isActive = !isPlannerView && cat.id === activeCategoryId;
               const isAllDone = total > 0 && done === total;
 
               return (
